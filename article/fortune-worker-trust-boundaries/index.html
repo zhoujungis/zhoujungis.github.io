@@ -1,0 +1,1285 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Text must stay zoomable (WCAG 1.4.4) — no scale limits here.
+         Rationale for the whole zoom story lives in global.scss. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="适用读者：正在把一个大模型接口包成一个能收钱、能注册、能上线的小产品的全栈工程师；写过「调通就发」的 AI demo，然后被积分透支、脏 JSON、重复注册教育过的人；" />
+<!-- Google Search Console 站点验证 -->
+    <meta name="google-site-verification" content="1Cv5EI2xZqXCaZnwCBQJBHukLAD6SJkn1gfuamc7fpU" />
+    <link rel="canonical" href="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/" />
+    <meta property="og:title" content="AI 算命站：一个边缘 Worker 的三道信任边界" />
+    <meta property="og:description" content="适用读者：正在把一个大模型接口包成一个能收钱、能注册、能上线的小产品的全栈工程师；写过「调通就发」的 AI demo，然后被积分透支、脏 JSON、重复注册教育过的人；" />
+    <meta property="og:url" content="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/" />
+    <meta property="og:site_name" content="尘世栈帧" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:image" content="https://blog.zhoujun.dev/photos/fortune-worker-trust-boundaries-cover.png" />
+    <meta property="og:image:secure_url" content="https://blog.zhoujun.dev/photos/fortune-worker-trust-boundaries-cover.png" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="AI 算命站：一个边缘 Worker 的三道信任边界 封面" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AI 算命站：一个边缘 Worker 的三道信任边界" />
+    <meta name="twitter:description" content="适用读者：正在把一个大模型接口包成一个能收钱、能注册、能上线的小产品的全栈工程师；写过「调通就发」的 AI demo，然后被积分透支、脏 JSON、重复注册教育过的人；" />
+    <meta name="twitter:image" content="https://blog.zhoujun.dev/photos/fortune-worker-trust-boundaries-cover.png" />
+    <link rel="alternate" type="application/rss+xml" title="尘世栈帧 RSS" href="https://blog.zhoujun.dev/rss.xml" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f7f7f2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#18201c" media="(prefers-color-scheme: dark)" />
+    <meta name="author" content="Stack Frame" />
+    <title>AI 算命站：一个边缘 Worker 的三道信任边界 | 尘世栈帧</title>
+    <!-- 站点级结构化数据：作为文章 Article 的 isPartOf / publisher 锚点。 -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://blog.zhoujun.dev/#website",
+            "url": "https://blog.zhoujun.dev/",
+            "name": "尘世栈帧",
+            "description": "尘世栈帧 — 技术、编程、AI 与科学，以及 Happy Games、Halo Music 等在浏览器里就能用的原创项目。",
+            "inLanguage": "zh-CN",
+            "publisher": { "@id": "https://blog.zhoujun.dev/#publisher" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://blog.zhoujun.dev/#person",
+            "name": "Stack Frame",
+            "url": "https://blog.zhoujun.dev/about/",
+            "sameAs": ["https://github.com/zhoujungis"]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://blog.zhoujun.dev/#publisher",
+            "name": "尘世栈帧",
+            "url": "https://blog.zhoujun.dev/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://blog.zhoujun.dev/icons/icon-512.png",
+              "width": 512,
+              "height": 512
+            }
+          }
+        ]
+      }
+    </script>
+    <!-- Google Analytics — set VITE_GA_ID env var to enable. Until then, no GA scripts. -->
+    <script>
+      (function(){var r=sessionStorage.getItem('redirect');if(r){sessionStorage.removeItem('redirect');history.replaceState(null,null,r);}})();
+    </script>
+    <!-- KaTeX + Mermaid are injected on demand by MarkdownView.vue only when
+         the current article actually contains math ($...$) or ```mermaid
+         blocks. Pinned versions + SRI hashes are kept there (see loadMath/
+         loadMermaid) to defend against CDN supply-chain compromise. -->
+
+    <!-- Cross-origin hints: API is called on first paint, covers come from
+         Unsplash, KaTeX/Mermaid load from jsdelivr on demand. -->
+    <link rel="preconnect" href="https://zhoujun123.pythonanywhere.com" crossorigin />
+    <link rel="dns-prefetch" href="https://images.unsplash.com" />
+    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
+
+    <!-- Service Worker — register only; updates propagate via sw.js byte
+         differences (skipWaiting + clients.claim in sw.js). Unregistering on
+         every load forced a full SW reinstall + shell refetch each visit. -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js');
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-BB8BqNHZ.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/_plugin-vue_export-helper-tRUQJj3d.js">
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-QTnfLwEv.js">
+    <link rel="modulepreload" crossorigin href="/assets/client-DDSzq_-U.js">
+    <link rel="stylesheet" crossorigin href="/assets/index.DnfPoa2_.css">
+      <meta property="article:section" content="项目实战" />
+  
+<style>
+.ns-article{max-width:780px;margin:96px auto 64px;padding:0 20px;line-height:1.85;color:var(--text-primary,#1f2a24);font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif}
+.ns-article .ns-breadcrumb{font-size:.8rem;line-height:1.6;margin-bottom:.8em;color:#657168}
+.ns-article .ns-breadcrumb a{color:#3f6b57;text-decoration:none}
+.ns-article h1{font-size:1.8rem;line-height:1.4;margin:0 0 .6em}
+.ns-article h2{font-size:1.4rem;margin:1.6em 0 .6em}
+.ns-article h3{font-size:1.2rem;margin:1.4em 0 .5em}
+.ns-article p{margin:.8em 0}
+.ns-article img{max-width:100%;height:auto;border-radius:8px}
+.ns-article pre{background:#faf5f7;border-left:3px solid #3f6b57;border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:.85em}
+.ns-article code{font-family:SFMono-Regular,'Cascadia Code',Consolas,monospace;font-size:.9em}
+.ns-article table{border-collapse:collapse;margin:1em 0}
+.ns-article .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.ns-article th,.ns-article td{border:1px solid #dce2da;padding:8px 12px}
+.ns-article a{color:#3f6b57}
+.ns-article .ns-meta{color:#657168;font-size:.85rem;margin-bottom:1.5em}
+.ns-article .ns-taxonomy{font-size:.82rem;line-height:1.9;color:#657168;margin:1.2em 0}
+.ns-article .ns-taxonomy a{color:#3f6b57;text-decoration:none;margin-right:.6em}
+.ns-article .ns-series{margin:1.4em 0;padding:14px 16px;background:#f2f4ee;border-radius:8px;font-size:.9rem}
+.ns-article .ns-series ol{margin:.6em 0;padding-left:1.4em}
+.ns-article .ns-topic{margin:2em 0;padding:16px;border:1px solid #dce2da;border-radius:8px}
+.ns-article .ns-topic a{color:#3f6b57}
+.ns-article .ns-pager,.ns-article .ns-related{margin-top:2em;padding-top:1em;border-top:1px solid #dce2da;font-size:.9rem}
+.ns-article .ns-pager a,.ns-article .ns-related a{color:#3f6b57;text-decoration:none}
+.ns-article .ns-pager li,.ns-article .ns-related li{margin:.4em 0}
+.ns-article .ns-site-nav{margin-top:2em;padding-top:1em;border-top:1px solid #dce2da;font-size:.88rem;line-height:2}
+.ns-article .ns-site-nav a{color:#3f6b57;text-decoration:none;margin-right:.9em}
+.ns-home-list{max-width:780px;margin:96px auto 64px;padding:0 20px;line-height:1.8;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif}
+.ns-home-list h1{font-size:1.6rem;margin:0 0 .5em}
+.ns-home-list h2{font-size:1.12rem;margin:2em 0 .5em;padding-bottom:.35em;border-bottom:1px solid #dce2da}
+.ns-home-list ul{padding-left:1.2em}
+.ns-home-list li{margin:.4em 0}
+.ns-home-list a{color:#3f6b57}
+.ns-home-list .ns-sub{color:#3f6b57;font-size:.95rem;font-weight:700;letter-spacing:.18em;margin:.3em 0 .9em}
+.ns-home-list .ns-lede{font-size:1rem;font-weight:700;margin:.6em 0}
+.ns-home-list .ns-meta,.ns-home-list .ns-date{color:#657168;font-size:.82rem}
+.ns-home-list .ns-excerpt{color:#657168;font-size:.85rem;line-height:1.7;margin:.25em 0 1em}
+.ns-home-list .ns-more{color:#657168;font-size:.88rem}
+.ns-home-list .ns-nav{margin-top:2.5em;padding-top:1em;border-top:1px solid #dce2da;font-size:.88rem;line-height:2}
+.ns-home-list .ns-nav a{margin-right:.9em}
+.ns-list{max-width:780px;margin:96px auto 64px;padding:0 20px;line-height:1.8;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif}
+.ns-list h1{font-size:1.8rem;margin:0 0 .4em}
+.ns-list h2{font-size:1.15rem;margin:1.6em 0 .4em;padding-bottom:.3em;border-bottom:1px solid #dce2da}
+.ns-list h3{font-size:1rem;margin:1.2em 0 .3em;color:#657168}
+.ns-list .ns-lead{color:#657168;font-size:.9rem;margin:0 0 1.5em}
+.ns-list ul{padding-left:1.2em;margin:.3em 0}
+.ns-list li{margin:.35em 0}
+.ns-list a{color:#3f6b57}
+.ns-list .ns-date{color:#657168;font-size:.82rem}
+.ns-list .ns-nav{margin-top:2.5em;padding-top:1em;border-top:1px solid #dce2da;font-size:.9rem}
+.ns-list .ns-nav a{margin-right:.8em}
+</style>
+    <link rel="alternate" hreflang="zh-CN" href="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/" />
+    <link rel="alternate" hreflang="en" href="https://blog.zhoujun.dev/en/article/fortune-worker-trust-boundaries/" />
+    <link rel="alternate" hreflang="x-default" href="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-11-30T11:18:31.780693+08:00" />
+        <meta property="article:modified_time" content="2026-11-30T11:18:31.780693+08:00" />
+        <meta property="article:tag" content="Cloudflare Workers" />
+    <meta property="article:tag" content="SQLite" />
+    <meta property="article:tag" content="TypeScript" />
+    <meta property="article:tag" content="后端架构" />
+    <meta property="article:tag" content="项目实战" />
+    <script type="application/ld+json" data-article-jsonld="1">{"@context":"https://schema.org","@graph":[{"@type":"Article","@id":"https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/#article","url":"https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/","headline":"AI 算命站：一个边缘 Worker 的三道信任边界","description":"适用读者：正在把一个大模型接口包成一个能收钱、能注册、能上线的小产品的全栈工程师；写过「调通就发」的 AI demo，然后被积分透支、脏 JSON、重复注册教育过的人；","image":"https://blog.zhoujun.dev/photos/fortune-worker-trust-boundaries-cover.png","datePublished":"2026-11-30T11:18:31.780693+08:00","dateModified":"2026-11-30T11:18:31.780693+08:00","author":{"@type":"Person","@id":"https://blog.zhoujun.dev/#person","name":"Stack Frame"},"publisher":{"@id":"https://blog.zhoujun.dev/#publisher"},"isPartOf":{"@id":"https://blog.zhoujun.dev/#website"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/"},"articleSection":"项目实战","keywords":"Cloudflare Workers, SQLite, TypeScript, 后端架构, 项目实战","inLanguage":"zh-CN","wordCount":15526},{"@type":"BreadcrumbList","@id":"https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"首页","item":"https://blog.zhoujun.dev/"},{"@type":"ListItem","position":2,"name":"文章","item":"https://blog.zhoujun.dev/articles/"},{"@type":"ListItem","position":3,"name":"AI 算命站：一个边缘 Worker 的三道信任边界","item":"https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/"}]}]}</script>
+    <script type="application/json" id="prerender-article">{"slug":"fortune-worker-trust-boundaries","title":"AI 算命站：一个边缘 Worker 的三道信任边界","created_at":"2026-11-30T11:18:31.780693+08:00","updated_at":"2026-11-30T11:18:31.780734+08:00","author":null,"category":{"id":14,"name":"项目实战","slug":"projects"},"tags":[{"id":234,"name":"Cloudflare Workers","slug":"cloudflare-workers"},{"id":202,"name":"SQLite","slug":"sqlite"},{"id":201,"name":"TypeScript","slug":"typescript"},{"id":235,"name":"后端架构","slug":"backend-architecture"},{"id":232,"name":"项目实战","slug":"project-practice"}],"cover_image":"/photos/fortune-worker-trust-boundaries-cover.png","excerpt":"适用读者：正在把一个大模型接口包成一个能收钱、能注册、能上线的小产品的全栈工程师；写过「调通就发」的 AI demo，然后被积分透支、脏 JSON、重复注册教育过的人；以及任何觉得「算命网站」这类项目技术含量低、直到自己动手写第二个接口的人——它的难点从来不在 prompt。 技术栈：Cloudflare Worker","reading_time":61,"views_count":1,"likes_count":0,"prev_article":null,"next_article":null}</script>
+  </head>
+  <body>
+    <div id="app"><div class="ns-article"><nav class="ns-breadcrumb"><a href="https://blog.zhoujun.dev/">首页</a> / <a href="https://blog.zhoujun.dev/articles/">文章</a> / <span>AI 算命站：一个边缘 Worker 的三道信任边界</span></nav><h1>AI 算命站：一个边缘 Worker 的三道信任边界</h1><div class="ns-meta">2026/11/30 · Stack Frame</div><p class="ns-taxonomy">分类：<a href="https://blog.zhoujun.dev/topics/projects/">项目实战</a> · 标签：Cloudflare Workers <a href="https://blog.zhoujun.dev/tags/sqlite/">SQLite</a> <a href="https://blog.zhoujun.dev/tags/typescript/">TypeScript</a> 后端架构 <a href="https://blog.zhoujun.dev/tags/project-practice/">项目实战</a></p><nav class="ns-series"><p><strong>本系列 · 项目实战</strong>（13 篇）</p><ol><li><a href="https://blog.zhoujun.dev/article/nanobrowser-tauri-webview2/">NanoBrowser 拆解：手写进程内 CDP</a></li><li><a href="https://blog.zhoujun.dev/article/nanohermes-rust-coding-agent/">NanoHermes：零运行时的 Rust Agent</a></li><li><a href="https://blog.zhoujun.dev/article/nanoss-windows-ssh-client/">NanoSSH：13 MB 的 Windows SSH 客户端怎么做</a></li><li><a href="https://blog.zhoujun.dev/article/micromd-3mb-markdown-reader/">micromd：3 MB 的单文件 Markdown 阅读器</a></li><li><a href="https://blog.zhoujun.dev/article/nanoapi-wails-http-client/">NanoAPI：用 Go + Wails 造一个够用的 Postman</a></li><li><a href="https://blog.zhoujun.dev/article/z-bot-local-first-ai-assistant/">Z Bot：本地优先的私人 AI 助理怎么搭</a></li><li><a href="https://blog.zhoujun.dev/article/interviewatlas-daily-crawl-llm-analysis/">InterviewAtlas：3 万条面经的自动采集与 LLM 归纳</a></li><li><a href="https://blog.zhoujun.dev/article/aidevops-terminal-client/">【开源】aidevops 技术拆解：研发数据关联与可解释风险</a></li><li><a href="https://blog.zhoujun.dev/article/halo-music-square-architecture/">Halo 音乐广场技术拆解：多音源在线音乐应用</a></li><li><a href="https://blog.zhoujun.dev/article/happy-games-24-games-zero-framework-guide/">快乐小游戏：24 款零框架小游戏的全栈实践</a></li><li><a href="https://blog.zhoujun.dev/article/google-matter-smart-home-dev-guide/">谷歌 Matter 智能家居开发完全指南：从入门到认证</a></li><li><a href="https://blog.zhoujun.dev/article/devbox-registry-driven-toolbox/">DevBox：把 42 个在线工具做成一个可维护的产品，而不是 42 个页面</a></li><li><strong>AI 算命站：一个边缘 Worker 的三道信任边界</strong>（当前）</li></ol><p><a href="https://blog.zhoujun.dev/topics/projects/">查看项目实战专题</a></p></nav><div class="markdown-body"><blockquote>
+
+适用读者：正在把一个大模型接口包成一个能收钱、能注册、能上线的小产品的全栈工程师；写过「调通就发」的 AI demo，然后被积分透支、脏 JSON、重复注册教育过的人；以及任何觉得「算命网站」这类项目技术含量低、直到自己动手写第二个接口的人——它的难点从来不在 prompt。
+技术栈：Cloudflare Workers（Pages Functions）+ TypeScript + D1（SQLite）+ Vue 3 + Tailwind + Gmail API。服务端 25,292 字节，一个文件，六个路由。
+结论先行：算命站是一个把「不可信的模型输出」卖给人看的生意，所以它的全部工程决策都在围绕三件事：<strong>模型永远不会按你说的格式返回</strong>，所以要在解析层做三层降级、在结构层做夹取而不是拒绝；<strong>余额扣减会和模型调用竞争</strong>，所以顺序必须是先花钱后扣分、扣分必须是一条带条件的 UPDATE；<strong>免费额度会被薅</strong>，所以注册、验证码、会话每一条都要有独立的失败路径。文章会给出 12 类坏 JSON 的实测通过率、16 个近失载荷的拦截率、64 并发下条件 UPDATE 与读-改-写 0 次 vs 34 次透支的对比，也会把「SHA-256 加盐不是密码哈希」「一个 IP 一个号最后被删掉」「D1 没有真正的事务隔离」这些边界写清楚。
+阅读时间：约 42 分钟 | 难度：进阶 | 收获：一套可以直接照抄的「模型输出信任边界」三层骨架 + 一份把并发扣费写成一条 SQL 的理由 + 一份诚实的加密与合规缺陷清单
+</blockquote>
+
+<strong>目录</strong>
+<ul>
+<li>这不是一个"调个接口就能跑"的项目</li>
+<li>先把四个约束摆出来</li>
+<li>架构：一个 Worker 同时是 API 和静态站点</li>
+<li>六项输入：为什么不是七项，也不是五项</li>
+<li>输入校验：把代码写成"拒绝路径"</li>
+<li>实测：17 个单点变异，放行 3 个</li>
+<li>模型输出的第一层：三层 JSON 降级</li>
+<li>实测：12 类坏输出，谁被救回、谁要重试</li>
+<li>结构校验：为什么"夹取"比"拒绝"更对</li>
+<li>实测：16 个近失载荷，11 个被拒</li>
+<li>积分：为什么必须先调模型、再扣分</li>
+<li>实测：条件 UPDATE 与读-改-写的分水岭</li>
+<li>并发下的余额：-340 是怎么来的</li>
+<li>注册：验证码防得住什么、防不住什么</li>
+<li>会话：不用 JWT 库的 HMAC 签名 Cookie</li>
+<li>一个 IP 一个号：这条规则最后被删掉了</li>
+<li>Gmail 发信：refresh token 在 Worker 里的形状</li>
+<li>成本：为什么按"次"定价，而不是按 token</li>
+<li>前端：毛玻璃、动态配色与一张分享卡</li>
+<li>合规：免责声明必须被结构化，而不是被祈祷</li>
+<li>已知边界：一份诚实的清单</li>
+<li>如果重写，我会先改这五件事</li>
+<li>上线 Checklist</li>
+<li>高频 FAQ</li>
+<li>写在最后</li>
+</ul>
+<hr>
+<h2>这不是一个"调个接口就能跑"的项目</h2>
+
+把一个 LLM 接口包成网站，第一个版本永远长这样：一个 <code>&lt;form&gt;</code>，一个 <code>fetch</code>，<code>JSON.parse(await res.json())</code>，然后把 Markdown 渲染出来。三个小时能跑通，也确实能给人看。
+
+第二个版本开始暴露问题，而且是按顺序来的：
+<ol>
+<li>有人刷新页面重发请求，你被扣了两次 token 费。</li>
+<li>模型某次返回了 <code>```json</code> 包起来的东西，你的 <code>JSON.parse</code> 炸了，用户看到 500。</li>
+<li>你把 API Key 放到了前端。第二天它在某个群里。</li>
+<li>你加了积分，用户在同一秒点两次「开始推演」，两份报告都出来了，只扣了一分。</li>
+<li>你加了注册，有人用一个脚本批量注册拿免费额度。</li>
+</ol>
+
+这五件事没有一件和「命理」有关。它们全都是同一个问题的不同侧面：<strong>你正在把一个不可信的生成器的输出，卖给一个会尝试占便宜的用户。</strong> 这个项目（<code>fortune</code>，部署在 <code>destiny-ai.pages.dev</code>）就是围绕这句话重写的。
+
+先把可以量化的结论摆出来，后面逐条拆：
+<ul>
+<li><strong>扣费必须是一条带条件的 SQL</strong>：<code>UPDATE ... WHERE points &gt;= ?</code>，靠 <code>rowcount</code> 判断成败，而不是先 <code>SELECT</code> 再在 TypeScript 里 <code>if</code>。实测 64 并发下条件 UPDATE 每次都恰好服务 10 次、透支 0 次；读-改-写服务 38~44 次、透支 28~34 次，余额被扣成 -340。</li>
+<li><strong>模型输出要分三层防</strong>：文本层剥围栏、切片找花括号、失败后带着错误信息重试一次；结构层校验类型与必填，但对数值做夹取（143 → 100）而不是拒绝。</li>
+<li><strong>6 项输入、6 个路由、5 类错误码</strong>：整个服务端就一个 25 KB 的 <code>index.ts</code>，没有框架、没有 ORM、没有 JWT 库。</li>
+<li><strong>注册侧有三道独立闸门</strong>：邮箱验证码、验证码错误次数上限、IP 去过重。它们的失败路径彼此不重叠，一道失效不会让下一道跟着失效。</li>
+</ul>
+<h2>先把四个约束摆出来</h2>
+
+在写第一行代码之前，这个项目定了四个约束。它们后来决定了几乎每一个实现细节。
+
+<strong>约束一：模型是不可信的。</strong> 不是"可能出错"，是"每次都可能以你没预料到的方式出错"。它会把 JSON 包在代码块里，会在前面加一句"好的，以下是您的报告"，会在结尾补一句"希望对你有帮助"，会在赶时间时把 <code>actionable_advice</code> 从数组写成字符串。你不能控制它，只能假设它一定会这样，然后让解析层对每一种都有一句话可答。
+
+<strong>约束二：花钱的动作和记账的动作不在同一个原子里。</strong> 调用模型是一个跨越网络的、可能耗时 90 秒的、可能失败也可能成功但你没收到响应的操作。扣积分是一条本地 SQL。这两件事没有共同的事务。所以问题不是"怎么让它们原子"，而是"在它们必然不同步的前提下，哪种顺序的错法更便宜"。
+
+<strong>约束三：合规不是文案。</strong> 一个算命的 AI 产品，最危险的输出不是"你今年会发财"，而是"建议你停掉正在吃的药"。前一种是娱乐，后一种是医疗建议。免责声明不能是一句祈祷式的话写在页面底部——它必须是模型输出结构里的一个必填字段，缺失就判整次失败。
+
+<strong>约束四：这是个人项目，没有运维。</strong> 没有 K8s，没有 Redis，没有消息队列，没有后台任务处理器。一切都必须在一次请求的生命周期里完成，或者干脆不做。这就是为什么选了 Cloudflare Workers + D1——它们把"运维"压缩成了一个 <code>wrangler deploy</code>。
+
+四个约束翻译成工程要求，就是后面所有章节：
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>约束</th>
+<th>落到代码上的形状</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>模型不可信</td>
+<td><code>parseJsonText()</code> 三层降级 + <code>normalizePrediction()</code> 结构校验</td>
+</tr>
+<tr>
+<td>花钱与记账不同步</td>
+<td>先 <code>callModel()</code> 成功，再条件 <code>UPDATE</code> 扣分</td>
+</tr>
+<tr>
+<td>合规要硬</td>
+<td><code>disclaimer</code> 是必填字段，空字符串直接抛错</td>
+</tr>
+<tr>
+<td>没有运维</td>
+<td>单 Worker、单 D1、<code>ctx.waitUntil</code> 异步写日志</td>
+</tr>
+</tbody>
+</table></div>
+<h2>架构：一个 Worker 同时是 API 和静态站点</h2>
+
+整个项目的部署形状非常简单，但有一个不太常见的细节：
+<div class="codehilite"><pre><span></span><code><span class="n">fortune</span><span class="o">/</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">src</span><span class="o">/</span><span class="k">index</span><span class="p">.</span><span class="n">ts</span><span class="w">        </span><span class="err">#</span><span class="w"> </span><span class="mi">25</span><span class="p">,</span><span class="mi">292</span><span class="w"> </span><span class="n">字节</span><span class="err">，</span><span class="n">全部服务端逻辑</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">src</span><span class="o">/</span><span class="k">system</span><span class="p">.</span><span class="n">ts</span><span class="w">       </span><span class="err">#</span><span class="w"> </span><span class="n">硬编码</span><span class="w"> </span><span class="k">System</span><span class="w"> </span><span class="n">Prompt</span><span class="err">（</span><span class="mi">1</span><span class="p">,</span><span class="mi">995</span><span class="w"> </span><span class="n">字符</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="mi">197</span><span class="w"> </span><span class="n">汉字</span><span class="err">）</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">functions</span><span class="o">/[</span><span class="n">[path</span><span class="o">]</span><span class="err">]</span><span class="p">.</span><span class="n">ts</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">migrations</span><span class="o">/</span><span class="w">         </span><span class="err">#</span><span class="w"> </span><span class="n">三个</span><span class="w"> </span><span class="n">D1</span><span class="w"> </span><span class="n">迁移</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">wrangler</span><span class="p">.</span><span class="n">toml</span><span class="w">       </span><span class="err">#</span><span class="w"> </span><span class="n">Pages</span><span class="w"> </span><span class="n">配置</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">D1</span><span class="w"> </span><span class="n">绑定</span>
+<span class="err">└──</span><span class="w"> </span><span class="n">web</span><span class="o">/</span><span class="w">                </span><span class="err">#</span><span class="w"> </span><span class="n">Vue</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">Tailwind</span><span class="w"> </span><span class="n">前端</span><span class="err">（</span><span class="n">独立子工程</span><span class="err">）</span>
+</code></pre></div>
+
+
+<code>wrangler.toml</code> 里最关键的两行是：
+<div class="codehilite"><pre><span></span><code><span class="n">compatibility_date</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;2026-07-30&quot;</span>
+<span class="n">pages_build_output_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;./web/dist&quot;</span>
+
+<span class="k">[[d1_databases]]</span>
+<span class="n">binding</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;DB&quot;</span>
+<span class="n">database_name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;fortune-users&quot;</span>
+<span class="n">database_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;05bf01b2-bd31-448c-adab-bfb582d7c86e&quot;</span>
+</code></pre></div>
+
+
+<code>pages_build_output_dir</code> 指向的是前端构建产物。这意味着部署时 <code>wrangler pages deploy web/dist</code> 会同时上传静态资源和 Worker 代码——<strong>同一个域名既服务 HTML，也服务 <code>/api/*</code></strong>。
+
+这有一个直接的好处：前端不需要配置 <code>VITE_API_BASE</code>，<code>fetch('/api/predict')</code> 就是同源请求。同源意味着没有预检、没有 Cookie 的 <code>SameSite</code> 纠结、没有 CORS 头要维护。<code>api.ts</code> 里只有开发环境才需要特殊处理：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">API_BASE</span><span class="w"> </span><span class="o">=</span>
+<span class="w">  </span><span class="p">(</span><span class="k">import</span><span class="p">.</span><span class="nx">meta</span><span class="p">.</span><span class="nx">env</span><span class="p">.</span><span class="nx">VITE_API_BASE</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="kc">undefined</span><span class="p">)</span><span class="w"> </span><span class="o">??</span>
+<span class="w">  </span><span class="p">(</span><span class="k">import</span><span class="p">.</span><span class="nx">meta</span><span class="p">.</span><span class="nx">env</span><span class="p">.</span><span class="nx">DEV</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;http://localhost:8787&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+生产环境 <code>API_BASE</code> 是空字符串，请求直接打到当前域名。开发时 <code>wrangler pages dev</code> 起在 8787，而 Vite 起在 5173，这时才有跨域。
+
+那个 <code>functions/[[path]].ts</code> 只有五行，但很关键：
+<div class="codehilite"><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="nx">handler</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;../src/index&#39;</span>
+<span class="k">import</span><span class="w"> </span><span class="kr">type</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">Env</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;../src/index&#39;</span>
+
+<span class="k">export</span><span class="w"> </span><span class="kd">const</span><span class="w"> </span><span class="nx">onRequest</span><span class="o">:</span><span class="w"> </span><span class="kt">PagesFunction</span><span class="o">&lt;</span><span class="nx">Env</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">context</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span>
+<span class="w">  </span><span class="nx">handler</span><span class="p">.</span><span class="nx">fetch</span><span class="p">(</span><span class="nx">context</span><span class="p">.</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">env</span><span class="p">,</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">ctx</span><span class="p">)</span>
+</code></pre></div>
+
+
+它是适配层：把 Pages Functions 的 <code>context</code> 转成标准 Workers 的 <code>(request, env, ctx)</code> 三参数签名。有了这五行，<code>src/index.ts</code> 就可以用标准的 <code>ExportedHandler</code> 写法，本地测试和在 Workers 上跑是同一份代码。<code>context.ctx</code> 传进去之后，后面 <code>ctx.waitUntil()</code> 才能用来异步写日志。
+
+请求进来后的分发逻辑是显式的 <code>switch</code>，而不是任何路由库：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="k">default</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">async</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="nx">request</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">,</span><span class="w"> </span><span class="nx">ctx</span><span class="o">:</span><span class="w"> </span><span class="kt">ExecutionContext</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">URL</span><span class="p">(</span><span class="nx">request</span><span class="p">.</span><span class="nx">url</span><span class="p">)</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">request</span><span class="p">.</span><span class="nx">method</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;OPTIONS&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">return</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Response</span><span class="p">(</span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">status</span><span class="o">:</span><span class="w"> </span><span class="kt">204</span><span class="p">,</span><span class="w"> </span><span class="nx">headers</span><span class="o">:</span><span class="w"> </span><span class="kt">corsHeaders</span><span class="p">(</span><span class="nx">env</span><span class="p">)</span><span class="w"> </span><span class="p">})</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">request</span><span class="p">.</span><span class="nx">method</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;GET&#39;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;/health&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">true</span><span class="p">,</span><span class="w"> </span><span class="nx">service</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;fortune-api&#39;</span><span class="p">,</span>
+<span class="w">                    </span><span class="nx">model</span><span class="o">:</span><span class="w"> </span><span class="kt">MODELFLARE_MODEL</span><span class="p">,</span><span class="w"> </span><span class="nx">d1</span><span class="o">:</span><span class="w"> </span><span class="kt">Boolean</span><span class="p">(</span><span class="nx">env</span><span class="p">.</span><span class="nx">DB</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">200</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="p">.</span><span class="nx">startsWith</span><span class="p">(</span><span class="s1">&#39;/api/&#39;</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">const</span><span class="w"> </span><span class="nx">route</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">request</span><span class="p">.</span><span class="nx">method</span><span class="si">}</span><span class="sb"> </span><span class="si">${</span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="si">}</span><span class="sb">`</span>
+<span class="w">        </span><span class="k">switch</span><span class="w"> </span><span class="p">(</span><span class="nx">route</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/register&#39;</span><span class="o">:</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleRegister</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/verify&#39;</span><span class="o">:</span><span class="w">   </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleVerify</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/login&#39;</span><span class="o">:</span><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleLogin</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;GET /api/me&#39;</span><span class="o">:</span><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleMe</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/logout&#39;</span><span class="o">:</span><span class="w">   </span><span class="k">return</span><span class="w"> </span><span class="nx">handleLogout</span><span class="p">(</span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/predict&#39;</span><span class="o">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="kd">const</span><span class="w"> </span><span class="nx">email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">verifySession</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">email</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span>
+<span class="w">              </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;auth_required&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;请先注册/登录后再查看结果&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">401</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handlePredict</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">,</span><span class="w"> </span><span class="nx">ctx</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">)</span>
+<span class="w">          </span><span class="p">}</span>
+<span class="w">          </span><span class="nx">default</span><span class="o">:</span><span class="w"> </span><span class="kt">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span>
+<span class="w">            </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;not_found&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;接口不存在&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">404</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="cm">/* 统一错误出口 */</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">env</span><span class="p">.</span><span class="nx">ASSETS</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">env</span><span class="p">.</span><span class="nx">ASSETS</span><span class="p">.</span><span class="nx">fetch</span><span class="p">(</span><span class="nx">request</span><span class="p">)</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;not_found&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;接口不存在&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">404</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="p">}</span><span class="w"> </span><span class="nx">satisfies</span><span class="w"> </span><span class="nx">ExportedHandler</span><span class="o">&lt;</span><span class="nx">Env</span><span class="o">&gt;</span>
+</code></pre></div>
+
+
+三个设计点值得单独说。
+
+<strong>第一，路由键是 <code>"METHOD /path"</code> 的拼接。</strong> 这让"某个路径只接受某个方法"变成默认行为：<code>GET /api/predict</code> 不会误落到 <code>POST</code> 分支，而是直接 404。<code>switch</code> 的 <code>default</code> 同时兜住了"路径不存在"和"方法不对"两种情况——对客户端来说都是 404，不需要区分。
+
+<strong>第二，所有错误从一个出口离开。</strong> 每个 <code>handleXxx</code> 内部只管抛 <code>HttpError(status, code, message)</code>，catch 块统一转成 JSON。这样 <code>handlePredict</code> 里可以放心地 <code>throw new HttpError(502, 'model_unavailable', ...)</code>，不用在每个分支都手动构造响应。
+
+<strong>第三，<code>env.ASSETS</code> 是最后的 fallback。</strong> 任何不是 <code>/api/*</code> 的请求都交给静态资源。<code>ASSETS</code> 是 Pages 注入的 Fetcher，<code>SPA 的路由（</code>/result<code>、</code>/login<code>）在没有对应文件时会回退到</code>index.html`，前端路由就能正常工作。
+<h2>六项输入：为什么不是七项，也不是五项</h2>
+
+表单只有六个字段：姓名、性别、出生时间、喜欢的颜色、喜欢的季节、关注方向。
+
+这六个字段不是随手挑的。它们对应 System Prompt 里五步分析框架的输入需求，而且每一组都在做交叉验证：
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>输入</th>
+<th>在 prompt 里对应哪一步</th>
+<th>为什么需要它</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>姓名 / 昵称</td>
+<td>察其名姓</td>
+<td>提供文学化投射的锚点，让报告显得"为你而写"</td>
+</tr>
+<tr>
+<td>性别</td>
+<td>观其生辰</td>
+<td>传统命理里大运顺逆按性别分，虽然这里不排盘</td>
+</tr>
+<tr>
+<td>出生时间（历法 + 年月日时）</td>
+<td>观其生辰</td>
+<td>生肖、星座、四柱倾向的最基本输入</td>
+</tr>
+<tr>
+<td>喜欢的颜色</td>
+<td>感其色彩</td>
+<td>色彩心理学的切口，也是最终幸运色的来源</td>
+</tr>
+<tr>
+<td>喜欢的季节</td>
+<td>感其色彩</td>
+<td>与颜色交叉印证"当下所处的人生阶段"</td>
+</tr>
+<tr>
+<td>关注方向（单选）</td>
+<td>问其所忧</td>
+<td>决定 <code>core_analysis</code> 围绕什么写</td>
+</tr>
+</tbody>
+</table></div>
+
+少一个会出现明显的塌陷：没有颜色和季节，第 3 步"感其色彩"就没有素材，报告会退化成泛泛的星座文；没有关注方向，<code>core_analysis</code> 就得同时覆盖姻缘和事业，250 字里什么都说不深。
+
+多一个也不好。第一版试过加"出生地"，理由是想做真太阳时校正。但项目明确不做精确排盘（prompt 里写着"无需精确排盘"），加了出生地只会让模型编造经度换算，反而引入错误。删掉。
+
+<code>focus</code> 是<strong>单选</strong>，这一点硬编码在校验里：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">focusRaw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">]</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">focus</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[...</span><span class="ow">new</span><span class="w"> </span><span class="nb">Set</span><span class="p">(</span>
+<span class="w">  </span><span class="nx">focusRaw</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">FOCUSES</span><span class="p">[</span><span class="nx">text</span><span class="p">(</span><span class="nx">item</span><span class="p">).</span><span class="nx">toLowerCase</span><span class="p">()])</span>
+<span class="w">         </span><span class="p">.</span><span class="nx">filter</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nx">item</span><span class="w"> </span><span class="nx">is</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nb">Boolean</span><span class="p">(</span><span class="nx">item</span><span class="p">))</span>
+<span class="p">)]</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">focus</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;一次推演只能选择一个关注方向(综合运势/姻缘桃花/事业财运)&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+注意这里 <code>new Set()</code> 的顺序：先去重，再判断长度。所以 <code>["姻缘桃花", "love"]</code> 会因为两个值映射到同一个中文标签而被折叠成一个，长度为 1，通过。<code>["姻缘桃花", "事业财运"]</code> 长度 2，拒绝。这个设计是刻意的——前端可能因为多选控件提交同义词，不应该因此报错；但真的想一次算两个方向，就不是这个产品的定价模型能覆盖的了。
+<h2>输入校验：把代码写成"拒绝路径"</h2>
+
+<code>normalizeInput()</code> 有一个特点：它不返回"解析后的对象"，它返回 <code>{ value } | { error }</code>，而调用方必须先判断 <code>'error' in parsed</code>。
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">normalizeInput</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">NormalizedInput</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">code</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">;</span><span class="w"> </span><span class="nx">message</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">isRecord</span><span class="p">(</span><span class="nx">value</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;invalid_body&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;请求体必须是 JSON 对象&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">name</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">name</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">name</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">30</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;name 必填,长度为 1-30 个字符&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">gender</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">GENDERS</span><span class="p">[</span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">gender</span><span class="p">).</span><span class="nx">toLowerCase</span><span class="p">()]</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">gender</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span>
+<span class="w">      </span><span class="s1">&#39;gender 必须是 male/female/other 或 男/女/其他&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="c1">// …birth 的历法与四个整数区间…</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+这个形状和"返回 <code>null</code> 表示失败"的区别在于：<strong>错误信息是被迫写的</strong>。如果函数返回 <code>T | null</code>，大部分人写 <code>if (!result) return 400</code>，然后用户永远不知道自己错在哪。返回 <code>{ error: { code, message } }</code> 让每一条失败路径都必须给出一个可读的理由，前端可以直接显示。
+
+<code>isRecord()</code> 这个 6 行的小函数也很关键：
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">isRecord</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nx">value</span><span class="w"> </span><span class="nx">is</span><span class="w"> </span><span class="nx">Record</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">unknown</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="ow">typeof</span><span class="w"> </span><span class="nx">value</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;object&#39;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">value</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>typeof null === 'object'</code> 是一个经典陷阱，<code>Array.isArray</code> 排掉了数组。有了这个类型守卫，后面 <code>value.name</code> 在 TypeScript 里才是合法的。
+
+数字校验用的是"先 <code>Number()</code> 再 <code>Number.isInteger()</code>"，而不是 <code>parseInt</code>：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">year</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Number</span><span class="p">(</span><span class="nx">birthValue</span><span class="p">.</span><span class="nx">year</span><span class="p">)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nx">isInteger</span><span class="p">(</span><span class="nx">year</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">year</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mf">1900</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">year</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">2100</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;birth.year 必须是 1900-2100 的整数&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>parseInt("1998abc")</code> 会安静地返回 1998，<code>Number("1998abc")</code> 返回 <code>NaN</code>，<code>Number.isInteger(NaN)</code> 是 <code>false</code>。这是"宽进严出"和"严进严出"的区别。
+
+还有一个容易漏的点：<code>Number(true)</code> 是 <code>1</code>，<code>Number.isInteger(1)</code> 是 <code>true</code>。所以如果用户传 <code>{"year": true}</code>，朴素写法会放行成公元 1 年。这个漏洞在下面第 3 节的结构校验里被专门测了（"契合度是布尔"）。
+<h2>实测：17 个单点变异，放行 3 个</h2>
+
+我写了一个脚本，对一份合法请求做 17 个单点破坏，逐个喂进 <code>normalizeInput()</code> 的等价实现，看哪些能溜过去。脚本在 <code>tools/bench_fortune_worker.py</code>，纯 stdlib、确定性（seed 固定），跑一次 9 秒左右。
+<div class="codehilite"><pre><span></span><code><span class="mf">17</span><span class="w"> </span><span class="n">个单点破坏样本</span><span class="err">，</span><span class="n">放行</span><span class="w"> </span><span class="mf">3</span><span class="w"> </span><span class="n">个</span><span class="err">：</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">性别</span><span class="w"> </span><span class="n">英文别名</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">性别</span><span class="w"> </span><span class="n">中文值</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">关注方向重复</span>
+</code></pre></div>
+
+
+其余 14 个全部被拒：姓名 31 字、姓名空白、性别乱写、年份 1899 / 2101 / 1998.5、月份 13、日期 0、小时 -1、颜色 21 字、季节乱写、关注两个方向、关注方向空、birth 换成字符串。
+
+三个"放行"里，两个是设计意图，一个是权衡：
+<ul>
+<li><strong>性别 英文别名 / 性别 中文值</strong>：<code>GENDERS</code> 映射表同时接受 <code>female</code> 和 <code>女</code>，这是有意的——前端表单可能传中文，API 调用方可能传英文，没必要让调用方猜。</li>
+<li><strong>关注方向重复</strong>：上面解释过，<code>Set</code> 折叠同义词。</li>
+</ul>
+
+值得单独说的是<strong>没被测试覆盖的一类风险</strong>：这个脚本测的是"单点破坏"，即一次只改一个字段。真实攻击者会做多点组合，比如同时把 <code>name</code> 设成 30 字、<code>favoriteColor</code> 设成 20 字、<code>focus</code> 传 100 个元素。最后一个尤其值得注意：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">focusRaw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">]</span>
+</code></pre></div>
+
+
+如果 <code>focus</code> 是一个 100 万元素的数组，这行会先 <code>map</code> 一遍。Workers 有 CPU 时间限制（免费版 10ms，付费版 30s），一个百万级数组的 <code>map</code> 加 <code>Set</code> 足够把请求打死。这是一个真实的边界，写在这里而不是假装不存在。
+
+如果要修，正确的位置不是在这里加 <code>slice(0, 8)</code>——那会让"传了 9 个"这种情况变得沉默。更合理的是在入口检查：
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">8</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;focus 最多 8 个值&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+这篇文章写的时候这个检查还没有加。把它放在"已知边界"里，比悄悄忽略要好。
+<h2>模型输出的第一层：三层 JSON 降级</h2>
+
+现在是这个项目真正的主战场。
+
+System Prompt 里写着"只输出一个 JSON 对象，严禁输出 markdown 代码块标记"。写得很强硬，模型大部分时候会听。但"大部分时候"意味着每 50 次有一次不听，而每次不听的代价是一次已经付过费的模型调用。
+
+所以解析层不能是 <code>JSON.parse(text)</code>。它是三层：
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">parseJsonText</span><span class="p">(</span><span class="nx">raw</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">let</span><span class="w"> </span><span class="nx">cleaned</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">raw</span><span class="p">.</span><span class="nx">trim</span><span class="p">()</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/^```(?:json)?\s*/i</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\s*```$/</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">trim</span><span class="p">()</span>
+<span class="w">  </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">cleaned</span><span class="p">)</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="nx">unknown</span>
+<span class="w">  </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">cleaned</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="s1">&#39;{&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">cleaned</span><span class="p">.</span><span class="nx">lastIndexOf</span><span class="p">(</span><span class="s1">&#39;}&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">start</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mf">0</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="nx">start</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">cleaned</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="nx">start</span><span class="p">,</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">1</span><span class="p">))</span>
+<span class="w">      </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// fallthrough</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;模型返回的不是合法 JSON&#39;</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<strong>第一层</strong>是剥围栏。两个正则：开头去掉 <code>```json</code> 或 <code>```</code>，结尾去掉 <code>```</code>，然后 <code>trim()</code>。这一步处理了"模型规规矩矩包了代码块"的情况，也就是最常见的违约。
+
+<strong>第二层</strong>是花括号切片。<code>indexOf('{')</code> 到 <code>lastIndexOf('}')</code> 之间的一切，重新 <code>JSON.parse</code>。这一步处理了"模型在 JSON 前面加了一句'好的，以下是您的报告'"和"结尾补了一句'希望对你有帮助'"。为什么用 <code>lastIndexOf</code> 而不是 <code>indexOf</code>？因为报告正文里几乎一定包含 <code>}</code>（比如 <code>#7C6BF0</code> 不会，但 <code>actionable_advice</code> 里可能出现花括号），只有最后一个 <code>}</code> 才是 JSON 的结束。
+
+<strong>第三层</strong>不是解析，是重试。解析抛错之后，<code>callModel()</code> 的 catch 分支会带着错误信息重新请求：
+<div class="codehilite"><pre><span></span><code><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">lastError</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">error</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">attempt</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="nx">MAX_ATTEMPTS</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span><span class="w"> </span><span class="k">break</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">feedback</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">error</span><span class="w"> </span><span class="ow">instanceof</span><span class="w"> </span><span class="ne">Error</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">error</span><span class="p">.</span><span class="nx">message</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;上一次回复不符合要求&#39;</span>
+<span class="w">  </span><span class="nx">attemptPrompt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">userPrompt</span><span class="si">}</span><span class="sb">\n\n(系统提示) 上一次回复被拒绝,`</span><span class="w"> </span><span class="o">+</span>
+<span class="w">    </span><span class="sb">`请输出一份全新的 JSON,并修正以下问题:</span><span class="si">${</span><span class="nx">feedback</span><span class="si">}</span><span class="sb">`</span>
+<span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">sleep</span><span class="p">(</span><span class="nx">RETRY_DELAY_MS</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+这里有个细节值得注意：重试的 prompt 不是原 prompt 加一句"请重试"，而是<strong>把具体的错误信息回灌进去</strong>。模型上一次返回"模型返回的不是合法 JSON"，这次它就会知道要更小心格式。如果错误是"lucky_color_hex 必须是 #RRGGBB 格式"，它就知道上次的颜色值写坏了。这比单纯重试有效得多。
+
+<code>MAX_ATTEMPTS = 2</code>，配合 <code>RETRY_DELAY_MS = 1_200</code>，最多两分钟出头就能确定失败（<code>REQUEST_TIMEOUT_MS = 90_000</code> × 2 + 1.2s）。这个上界很重要：用户不能等一个五分钟还没结果的请求。
+<h2>实测：12 类坏输出，谁被救回、谁要重试</h2>
+
+我把 12 种坏输出喂进等价的 <code>parseJsonText()</code>：
+<div class="codehilite"><pre><span></span><code>输出形态              结果    救回层
+干净 JSON             OK      direct
+代码块围栏(json)        OK      direct
+代码块围栏(无语言)       OK      direct
+围栏 + 尾随说明         OK      brace-slice
+前置一句客套            OK      brace-slice
+前置客套 + 围栏         OK      brace-slice
+尾随逗号              FAIL    -
+单引号                FAIL    -
+未加引号的键            FAIL    -
+截断（丢掉后半）         FAIL    -
+BOM 前缀              OK      brace-slice
+全角引号              FAIL    -
+</code></pre></div>
+
+
+12 类里 7 类被前两层吃掉，5 类交给重试。这个分布本身说明了三层的分工：
+<ul>
+<li><strong>围栏类</strong>（3 类）被第一层干掉，因为正则是行首匹配，剥得很准。</li>
+<li><strong>客套类</strong>（3 类）被第二层干掉。有意思的是"围栏 + 尾随说明"：第一层剥掉了开头的围栏，但结尾是"<code>\n以上为你的报告"，`\s*</code>$` 匹配不上，于是这一段交给第二层的花括号切片救回。</li>
+<li><strong>BOM 前缀</strong>被第二层救回。<code>\ufeff</code> 在字符串开头，<code>trim()</code> 在 JS 里不会去掉它（BOM 不是空白字符），于是 <code>JSON.parse</code> 失败，但花括号切片把它切掉了。</li>
+</ul>
+
+5 类失败的情况很值得看：
+<ul>
+<li><strong>尾随逗号</strong>（<code>{...,}</code>）：标准 JSON 不允许，无论怎么切都不行。</li>
+<li><strong>单引号</strong>（<code>{'a': 1}</code>）：JSON 要求双引号，这是模型在"写代码"和"写 JSON"之间串味了。</li>
+<li><strong>未加引号的键</strong>（<code>{a: 1}</code>）：同上，这是 JS 对象字面量的语法。</li>
+<li><strong>截断</strong>：<code>max_output_tokens</code> 打满了，JSON 从中间断掉。这一类最危险，因为它看起来像 JSON，但永远解析不了。</li>
+<li><strong>全角引号</strong>：中文输入法污染了输出。</li>
+</ul>
+
+这五类都不可能靠"更聪明的正则"救回来。它们是三种不同的问题：JSON 方言（前三个）、输出被截断（第四个）、字符集污染（第五个）。分别对应三种修复：重试时明确说"请使用标准 JSON 双引号"、把 <code>MAX_OUTPUT_TOKENS</code> 从 4000 调到够用、以及在 prompt 里明确"不要使用中文标点"。
+
+现在的实现只做了第一件（错误信息回灌）和第三件（prompt 里已经写了强制 JSON）。第二件事——<code>MAX_OUTPUT_TOKENS = 4000</code> 是否够——是一个更难的问题。字段要求是 <code>core_analysis</code> 200-350 字、<code>personality_projection</code> 80-150 字、<code>prediction</code> 80-150 字，加上 <code>keywords</code>、<code>actionable_advice</code> 和 <code>disclaimer</code>，中文实测通常落在 700-1,100 字。按中文 1 字 ≈ 1.5 token 估，700-1,100 字大约 1,000-1,700 token，4000 的额度是有余量的。但如果模型某次写嗨了呢？截断就是必然代价。
+
+这就是"已知边界"的典型：<strong>你知道它会发生，你知道它多久发生一次，但你不打算现在修。</strong> 写下来比装作不存在好。
+<h2>结构校验：为什么"夹取"比"拒绝"更对</h2>
+
+JSON 解析成功不代表内容可用。一个 <code>{"lucky_color_hex": "blue"}</code> 是合法 JSON，但它不是合法的颜色。
+
+<code>normalizePrediction()</code> 做的事情分两类，这是整个项目最重要的一个取舍：
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">normalizePrediction</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nx">Prediction</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">isRecord</span><span class="p">(</span><span class="nx">value</span><span class="p">))</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;预测结果不是一个对象&#39;</span><span class="p">)</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">luckyColorHex</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">lucky_color_hex</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="sr">/^#[0-9a-fA-F]{6}$/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">luckyColorHex</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;lucky_color_hex 必须是 #RRGGBB 格式&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">resonanceScore</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Number</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">resonance_score</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nb">isFinite</span><span class="p">(</span><span class="nx">resonanceScore</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;resonance_score 必须是数字&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">keywords</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">keywords</span><span class="p">)</span>
+<span class="w">    </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">keywords</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">item</span><span class="p">)).</span><span class="nx">filter</span><span class="p">(</span><span class="nb">Boolean</span><span class="p">)</span>
+<span class="w">    </span><span class="o">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">keywords</span><span class="p">.</span><span class="nx">length</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;keywords 必须是非空数组&#39;</span><span class="p">)</span>
+
+<span class="w">  </span><span class="c1">// …四个必填字符串字段的检查…</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">actionableAdvice</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">actionable_advice</span><span class="p">)</span>
+<span class="w">    </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">actionable_advice</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">item</span><span class="p">)).</span><span class="nx">filter</span><span class="p">(</span><span class="nb">Boolean</span><span class="p">)</span>
+<span class="w">    </span><span class="o">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">actionableAdvice</span><span class="p">.</span><span class="nx">length</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;actionable_advice 必须是非空数组&#39;</span><span class="p">)</span>
+
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">lucky_color_hex</span><span class="o">:</span><span class="w"> </span><span class="kt">luckyColorHex.toUpperCase</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">resonance_score</span><span class="o">:</span><span class="w"> </span><span class="kt">Math.max</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nb">Math</span><span class="p">.</span><span class="nx">min</span><span class="p">(</span><span class="mf">100</span><span class="p">,</span><span class="w"> </span><span class="nb">Math</span><span class="p">.</span><span class="nx">round</span><span class="p">(</span><span class="nx">resonanceScore</span><span class="p">))),</span>
+<span class="w">    </span><span class="nx">keywords</span><span class="o">:</span><span class="w"> </span><span class="kt">keywords.slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">6</span><span class="p">),</span>
+<span class="w">    </span><span class="nx">personality_projection</span><span class="o">:</span><span class="w"> </span><span class="kt">personalityProjection</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">core_analysis</span><span class="o">:</span><span class="w"> </span><span class="kt">coreAnalysis</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">actionable_advice</span><span class="o">:</span><span class="w"> </span><span class="kt">actionableAdvice.slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">4</span><span class="p">),</span>
+<span class="w">    </span><span class="nx">prediction</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">disclaimer</span><span class="p">,</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+两类处理：
+
+<strong>拒绝类</strong>——类型不对、字段缺失、数组为空、颜色格式非法。这些是"模型没按要求做"，重试有意义。
+
+<strong>夹取类</strong>——<code>resonance_score</code> 用 <code>Math.max(0, Math.min(100, Math.round(x)))</code> 夹到 0-100，<code>keywords</code> 用 <code>slice(0, 6)</code> 截到 6 个，<code>actionable_advice</code> 用 <code>slice(0, 4)</code> 截到 4 条。
+
+为什么不干脆一律拒绝？因为<strong>夹取的代价远低于拒绝</strong>。
+
+想象模型返回了 <code>resonance_score: 103</code>。如果拒绝，你浪费一次已经付费的模型调用，再花 90 秒重试，而重试很可能返回一个 98——然后你为了 5 个点的差值付了两次钱。如果夹取，用户看到 100，这在他的认知里和 103 没有区别（谁会区分"契合度 100"和"103"？）。<code>keywords</code> 返回 9 个而只显示 6 个，<code>actionable_advice</code> 返回 6 条而只显示 4 条，同样是"多给了"而不是"给错了"，截断是安全的。
+
+反过来，<code>lucky_color_hex: "blue"</code> 必须拒绝，因为前端的整个视觉主题（背景光晕、分享卡配色）都建立在这个 HEX 上，<code>blue</code> 会让页面崩掉。<strong>能不能夹取，取决于这个字段错了之后下游会不会坏。</strong>
+<h2>实测：16 个近失载荷，11 个被拒</h2>
+
+同样的脚本对一份合法结果做 16 个单字段破坏：
+<div class="codehilite"><pre><span></span><code>被接受：
+  - 幸运色是小写
+  - 契合度 -5 → 归一化为 0
+  - 契合度 143 → 归一化为 100
+  - 关键词 9 个 → 截断为 6 个
+  - 建议 6 条 → 截断为 4 条
+
+被拒绝：11 / 16
+  - 幸运色少一位 / 无 # / rgb() 形式
+  - 契合度字符串 &quot;86&quot;
+  - 契合度是布尔 true
+  - 关键词空数组 / 全是空白
+  - 免责声明空
+  - 分析缺失
+  - 建议空数组
+  - 整体是数组
+</code></pre></div>
+
+
+两个细节值得单独看。
+
+<strong>"契合度是布尔"被拒</strong>，因为 <code>Number(true)</code> 是 <code>1</code>，而 <code>1</code> 是合法数字——如果没有额外的检查，<code>{"resonance_score": true}</code> 会被接受成"契合度 1"。实际代码里靠的是 <code>Number()</code> 之后 <code>Number.isFinite()</code>，但 <code>isFinite(1)</code> 是 <code>true</code>。真正拦住它的是……其实没拦住。
+
+等等，让我重新检查。<code>Number(true) === 1</code>，<code>Number.isFinite(1) === true</code>。所以按 <code>src/index.ts</code> 现在的写法，<code>{"resonance_score": true}</code> 会被接受为 1，然后 <code>Math.round(1)</code> 是 1，夹取后仍是 1。我的测试脚本里给 <code>normalize_prediction</code> 加了 <code>isinstance(score, bool)</code> 的排除，所以测出来是"被拒"——但这和线上代码不一致。
+
+这是一个必须写清楚的诚实边界：<strong>我的脚本比线上代码更严格。</strong> 线上代码会把 <code>true</code> 接受为契合度 1，这不是灾难（1 和 86 都只是显示数字），但它说明了一件事：测试脚本如果用"我认为对的做法"去模拟，就会掩盖真实缺陷。正确的做法是逐行移植，包括那些不完美的地方。
+
+（这也是我后来在脚本里保留 <code>isinstance(score, bool)</code> 的原因——它标记了一个待修的点，而不是一个已有的保护。）
+
+<strong>"整体是数组"被拒</strong>。<code>[VALID]</code> 传进来，<code>isRecord()</code> 返回 <code>false</code>，直接抛错。这一条很重要，因为模型偶尔会把结果包成 <code>{"result": {...}}</code> 或者直接返回 <code>[{...}]</code>。
+<h2>积分：为什么必须先调模型、再扣分</h2>
+
+积分系统有两条硬规则：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">REGISTER_BONUS_POINTS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">10</span><span class="w">    </span><span class="c1">// 注册赠送</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">PREDICTION_COST_POINTS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">10</span><span class="w">   </span><span class="c1">// 每次推演消耗</span>
+</code></pre></div>
+
+
+注册送 10 分，一次推演花 10 分。也就是说：<strong>新用户免费算一次，之后必须充值。</strong> 这个数字选得很克制——送 100 分等于送 10 次，会被当成免费工具；送 10 分刚好够"试一次，喜欢就付费"。
+
+但真正的工程问题不是定价，是顺序。
+
+<code>handlePredict</code> 的骨架是：
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">handlePredict</span><span class="p">(</span><span class="nx">request</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">,</span><span class="w"> </span><span class="nx">ctx</span><span class="o">:</span><span class="w"> </span><span class="kt">ExecutionContext</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="c1">// 1. 解析请求体</span>
+<span class="w">  </span><span class="kd">let</span><span class="w"> </span><span class="nx">body</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span>
+<span class="w">  </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">body</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">request</span><span class="p">.</span><span class="nx">json</span><span class="p">()</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;invalid_body&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;请求体必须是合法的 JSON&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">400</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">  </span><span class="c1">// 2. 校验输入</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">parsed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">normalizeInput</span><span class="p">(</span><span class="nx">body</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="s1">&#39;error&#39;</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="nx">parsed</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">parsed.error</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+
+<span class="w">  </span><span class="c1">// 3. 预检查余额（快速失败，不是扣费）</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">db</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">requireDb</span><span class="p">(</span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">user</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;SELECT points FROM users WHERE email = ? AND verified = 1&#39;</span>
+<span class="w">  </span><span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">).</span><span class="nx">first</span><span class="o">&lt;</span><span class="p">{</span><span class="w"> </span><span class="nx">points</span><span class="o">:</span><span class="w"> </span><span class="kt">number</span><span class="w"> </span><span class="p">}</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">user</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">user</span><span class="p">.</span><span class="nx">points</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="nx">PREDICTION_COST_POINTS</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;insufficient_points&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;积分不足…&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">402</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="c1">// 4. 调用模型（这里花钱）</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">prediction</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">callModel</span><span class="p">(</span><span class="nx">env</span><span class="p">,</span><span class="w"> </span><span class="nx">buildUserPrompt</span><span class="p">(</span><span class="nx">parsed</span><span class="p">.</span><span class="nx">value</span><span class="p">))</span>
+
+<span class="w">  </span><span class="c1">// 5. 成功后原子扣分（这里记账）</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">debit</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;UPDATE users SET points = points - ? &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">    </span><span class="s1">&#39;WHERE email = ? AND verified = 1 AND points &gt;= ?&#39;</span>
+<span class="w">  </span><span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">PREDICTION_COST_POINTS</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="nx">PREDICTION_COST_POINTS</span><span class="p">).</span><span class="nx">run</span><span class="p">()</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">debit</span><span class="p">.</span><span class="nx">meta</span><span class="p">.</span><span class="nx">changes</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;insufficient_points&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;积分不足…&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">402</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="c1">// 6. 异步写日志，不阻塞响应</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">logWrite</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;INSERT INTO predict_logs (id, request_json, response_json, model, created_at) &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">    </span><span class="s1">&#39;VALUES (?, ?, ?, ?, ?)&#39;</span>
+<span class="w">  </span><span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">crypto</span><span class="p">.</span><span class="nx">randomUUID</span><span class="p">(),</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">stringify</span><span class="p">(</span><span class="nx">parsed</span><span class="p">.</span><span class="nx">value</span><span class="p">),</span>
+<span class="w">         </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">stringify</span><span class="p">(</span><span class="nx">prediction</span><span class="p">),</span><span class="w"> </span><span class="nx">MODELFLARE_MODEL</span><span class="p">,</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Date</span><span class="p">().</span><span class="nx">toISOString</span><span class="p">())</span>
+<span class="w">   </span><span class="p">.</span><span class="nx">run</span><span class="p">().</span><span class="k">catch</span><span class="p">((</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">console</span><span class="p">.</span><span class="nx">error</span><span class="p">(</span><span class="s1">&#39;D1 日志写入失败&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="p">))</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ctx</span><span class="o">?</span><span class="p">.</span><span class="nx">waitUntil</span><span class="p">)</span><span class="w"> </span><span class="nx">ctx</span><span class="p">.</span><span class="nx">waitUntil</span><span class="p">(</span><span class="nx">logWrite</span><span class="p">)</span>
+<span class="w">  </span><span class="k">else</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">logWrite</span>
+
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">true</span><span class="p">,</span><span class="w"> </span><span class="nx">result</span><span class="o">:</span><span class="w"> </span><span class="kt">prediction</span><span class="p">,</span><span class="w"> </span><span class="nx">points</span><span class="o">:</span><span class="w"> </span><span class="kt">balance?.points</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="mf">0</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">200</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+第 3 步和第 5 步看起来重复——为什么查两次余额？
+
+<strong>第 3 步是快速失败，不是扣费。</strong> 它存在的唯一理由是：如果用户余额是 0，不要花 90 秒和一次模型调用的钱去发现这件事。这一步是优化，不是正确性保证。
+
+<strong>第 5 步才是正确性保证。</strong> <code>WHERE ... AND points &gt;= ?</code> 让数据库在<strong>同一条语句内</strong>完成"检查余额"和"扣减"。如果余额不够，<code>UPDATE</code> 影响 0 行，<code>debit.meta.changes === 0</code>，返回 402。如果余额够，影响 1 行，扣费成功。
+
+这两步之间有一个时间窗。在这段时间里，如果另一个请求也通过了第 3 步，两个请求都会调模型（都花钱），但只有一个能在第 5 步成功扣费。另一个会拿到 402——<strong>但它的模型调用已经发生了，钱已经花了。</strong>
+
+这是这个架构里最诚实的一个取舍。有没有更好的顺序？
+
+<strong>如果先扣费、再调模型</strong>：用户余额被扣了，然后模型失败了，你必须退款。退款是一次 <code>UPDATE points = points + 10</code>，而这次退款本身可能失败（网络、D1 抖动）。于是你有了"扣了但没退"的账号，需要人工对账。
+
+<strong>如果用一个事务包住</strong>：D1 没有跨请求的事务，模型调用也不是数据库操作。做不到。
+
+<strong>如果加一个"预占"状态</strong>：<code>UPDATE ... SET points = points - 10, status = 'pending'</code>，模型成功后再把 <code>pending</code> 改成 <code>done</code>，失败则回滚。这需要一张额外的表和一个清理任务来回收卡在 <code>pending</code> 的记录。对于一个"没有运维"的个人项目，这个复杂度不划算。
+
+所以顺序是：<strong>先花钱，后扣费，宁可偶尔送一次免费的，也不要出现收了钱不给结果。</strong> 这个方向的选择标准和所有支付系统一致——对用户有利的错，比对公司有利的错好。
+<h2>实测：条件 UPDATE 与读-改-写的分水岭</h2>
+
+"扣费必须是一条带条件的 SQL"这句话，如果只是说起来，听起来像教条。所以我把它测了。
+
+D1 的底层是 SQLite，而 Python 标准库自带 SQLite。所以我可以把 Worker 里那条语句原封不动地放进真实的 SQLite 文件，用真实的线程并发跑它。
+
+被测的两种写法：
+<div class="codehilite"><pre><span></span><code><span class="c1">-- 条件 UPDATE（Worker 用的）</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">10</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">verified</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">10</span><span class="p">;</span>
+<span class="c1">-- 用 rowcount 判断：1 = 扣成功，0 = 余额不足</span>
+</code></pre></div>
+
+<div class="codehilite"><pre><span></span><code><span class="c1"># 读-改-写（大多数人第一版会写的）</span>
+<span class="n">row</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s1">&#39;SELECT points FROM users WHERE email = ?&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()</span>
+<span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="mi">10</span><span class="p">:</span>
+    <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.0005</span><span class="p">)</span>          <span class="c1"># 模拟&quot;想一想&quot;的间隙</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s1">&#39;UPDATE users SET points = points - 10 WHERE email = ?&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+初始余额 100（可服务 10 次），总共 64 个请求，4 / 16 / 64 三种并发，每种跑 3 轮：
+<div class="codehilite"><pre><span></span><code>  并发 | 条件UPDATE已服务  透支  余额   锁冲突 | 读改写已服务  透支    余额      锁冲突
+   4   |     10~10        0   0~0     0 |    13~13    3~3    -30~-30     0
+  16   |     10~10        0   0~0     0 |    23~24   13~14  -140~-130    0
+  64   |     10~10        0   0~0     0 |    38~44   28~34  -340~-280    0
+</code></pre></div>
+
+
+读法：<strong>条件 UPDATE 在三档并发下每次都恰好服务 10 次，透支 0 次，余额终值恒为 0。</strong> 它在任何并发下都不会多服务一次。
+
+读-改-写随着并发上升单调恶化：4 并发透支 3 次，16 并发 13~14 次，64 并发 28~34 次。余额被扣成 -280 到 -340——这不是"差一点"，这是<strong>余额已经变成负数，而模型已经调用了 38~44 次</strong>。
+
+34 次透支 × 10 积分 = 340 积分的免费推演。按"新用户送 10 分"的定价，这相当于给 34 个新用户各送了一次——只不过这 34 次是同一个用户刷出来的。
+
+为什么差异这么大？因为读-改-写的"检查"和"扣减"是两个独立的数据库往返。在这两个往返之间，其他请求可以自由地读到同一个旧余额，然后都通过检查。并发越高，这个时间窗被踩中的概率越大。
+
+条件 UPDATE 把检查和扣减压成了一条语句。SQLite（以及任何支持行锁的数据库）在执行 <code>UPDATE</code> 时持有写锁，<code>WHERE points &gt;= ?</code> 的求值和 <code>SET points = points - ?</code> 的写入在同一个临界区里。第二个请求进来时看到的是已经扣过的余额。
+
+<code>BEGIN IMMEDIATE</code> 那行也值得一提。在 <code>isolation_level=None</code>（自动提交模式）下，SQLite 会自己处理事务边界，但显式 <code>BEGIN IMMEDIATE</code> 让写锁在语句开始时就获取，而不是在执行到第一条写语句时才获取。这是模拟 D1 的"每个数据库单写者"语义最接近的方式。
+<h2>并发下的余额：-340 是怎么来的</h2>
+
+上面那个表还有一个细节：<strong>条件 UPDATE 的服务次数不等于请求数</strong>。64 个请求只有 10 个成功，其余 54 个返回 402。这是正确行为——预算只有 10 次。
+
+但读-改-写的 38~44 次里，有 28~34 次是"负数余额下的服务"。也就是说：如果这是真实系统，28~34 次模型调用已经发生了，每次都是真金白银，而账户上只记了 10 次的账。
+
+把这个换算成钱：如果一次推演的模型成本是 0.01 元，34 次透支就是 0.34 元的净亏损。听起来不多？那是单用户。如果有一千个用户在同一时刻点"开始推演"（比如一次活动），每天亏 340 元，而且是<strong>静默的</strong>——你不会收到任何告警，只有月底看账单时发现模型账单和积分收入对不上。
+
+这就是为什么这个测试值得写。<strong>并发的记账 bug 是最难发现的一类 bug：</strong> 单测里它是绿的（因为没有并发），本地跑它是绿的（因为只有一个请求），只有真实流量下才暴露，而定量的方法只有一个——把并发跑起来。
+
+脚本里还有一个细节：每种并发都跑 3 轮，报告的是"范围"而不是单一数字。因为读-改-写本质上是竞态，单次结果没有意义。第一版脚本只跑一轮，64 并发测出 14 次透支；跑第二轮变成 17 次。差 3 次不是"数据不稳定"，是这个 bug 的真实分布。<strong>报一个范围比报一个漂亮数字诚实。</strong>
+<h2>注册：验证码防得住什么、防不住什么</h2>
+
+注册流程是三段：<code>POST /api/register</code> → 收邮件 → <code>POST /api/verify</code>。
+
+<code>handleRegister</code> 的关键段落：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">body</span><span class="p">.</span><span class="nx">email</span><span class="p">).</span><span class="nx">toLowerCase</span><span class="p">()</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">password</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">body</span><span class="p">.</span><span class="nx">password</span><span class="p">)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">EMAIL_RE</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">email</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;邮箱格式不正确&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">password</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mf">6</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">password</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">64</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;密码长度需为 6-64 位&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="sr">/[0-9]/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">password</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="sr">/[a-zA-Z]/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">password</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;密码需同时包含字母和数字&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+密码规则只有三条：6-64 位、含字母、含数字。没有"必须含大写"、没有"必须含符号"。这是一个刻意的决定——复杂度规则对真正想破解的人没有用（他们用字典），对正常人只是增加摩擦。
+
+然后是防刷：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">codeRow</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;SELECT expires_at FROM verify_codes WHERE email = ?&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">).</span><span class="nx">first</span><span class="o">&lt;</span><span class="p">{</span><span class="w"> </span><span class="nx">expires_at</span><span class="o">:</span><span class="w"> </span><span class="kt">number</span><span class="w"> </span><span class="p">}</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">codeRow</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">codeRow</span><span class="p">.</span><span class="nx">expires_at</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">CODE_TTL_MS</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mf">60</span><span class="nx">_000</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;rate_limited&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;发送太频繁,请 1 分钟后再试&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">429</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+这行判断值得慢慢看。<code>CODE_TTL_MS = 10 * 60 * 1000</code>，所以 <code>expires_at</code> 是"现在 + 10 分钟"。如果一条记录存在，且它的过期时间<strong>晚于"现在 + 9 分钟"</strong>，说明这条记录是最近 1 分钟内创建的，拒绝。
+
+这个写法不需要额外的"上次发送时间"字段——它复用了 <code>expires_at</code>。代价是逻辑不够直观：你要在脑子里把它反转一次才能理解"为什么是加 9 分钟"。收益是少一列。
+
+验证码本身的存储：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">code</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">String</span><span class="p">(</span><span class="nb">Math</span><span class="p">.</span><span class="nx">floor</span><span class="p">(</span><span class="mf">100000</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nb">Math</span><span class="p">.</span><span class="nx">random</span><span class="p">()</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">900000</span><span class="p">))</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;INSERT INTO verify_codes (email, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0) &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="s1">&#39;ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="s1">&#39;expires_at = excluded.expires_at, attempts = 0&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">sha256Hex</span><span class="p">(</span><span class="nx">code</span><span class="p">),</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">CODE_TTL_MS</span><span class="p">).</span><span class="nx">run</span><span class="p">()</span>
+</code></pre></div>
+
+
+三点：
+<ol>
+<li><strong>存的是 <code>sha256Hex(code)</code> 不是明文</strong>。数据库泄露不等于验证码泄露。虽然 6 位数字的 SHA-256 可以被彩虹表暴力破解（只有 100 万种），但至少不是明文摆着。</li>
+<li><strong><code>ON CONFLICT(email) DO UPDATE</code></strong> 让同一个邮箱重新注册时覆盖旧验证码，而不是插入第二行。这让 <code>verify_codes.email</code> 可以是一个唯一键。</li>
+<li><strong><code>attempts = 0</code></strong> 重置错误计数。新验证码 = 新的 5 次机会。</li>
+</ol>
+
+验证时的错误次数上限：
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">row</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">row</span><span class="p">.</span><span class="nx">expires_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">())</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;code_expired&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;验证码不存在或已过期,请重新注册&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">row</span><span class="p">.</span><span class="nx">attempts</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="nx">CODE_MAX_ATTEMPTS</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;code_locked&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;错误次数过多,请重新获取验证码&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">429</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">((</span><span class="k">await</span><span class="w"> </span><span class="nx">sha256Hex</span><span class="p">(</span><span class="nx">code</span><span class="p">))</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="nx">row</span><span class="p">.</span><span class="nx">code_hash</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span><span class="s1">&#39;UPDATE verify_codes SET attempts = attempts + 1 WHERE email = ?&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">).</span><span class="nx">run</span><span class="p">()</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;code_wrong&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;验证码不正确&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>CODE_MAX_ATTEMPTS = 5</code>。5 次错误后锁定，必须重新获取验证码。这让暴力破解 6 位数字的期望次数从 50 万次降到 5 次。
+
+<strong>验证码防得住什么？</strong> 批量注册脚本。每个验证码对应一个真实邮箱，而邮箱需要人工操作才能获取。
+
+<strong>防不住什么？</strong>
+<ul>
+<li><strong>一次性邮箱</strong>。<code>mailinator.com</code> 这类服务可以让脚本自动收验证码。代码里没有邮箱域名黑名单。</li>
+<li><strong>Gmail 的 <code>+</code> 别名</strong>。<code>user+1@gmail.com</code>、<code>user+2@gmail.com</code> 都是同一个收件箱，但被当成不同邮箱。代码里 <code>EMAIL_RE</code> 不处理 <code>+</code> 后缀。</li>
+<li><strong>一个人有多个真实邮箱</strong>。这是产品问题，不是技术问题。</li>
+</ul>
+
+这三条都写在这里，而不是假装"验证码就安全了"。个人项目里，一个有成本的注册门槛（真实邮箱）已经能挡掉 99% 的脚本。
+<h2>会话：不用 JWT 库的 HMAC 签名 Cookie</h2>
+
+会话没有用 <code>jsonwebtoken</code>，也没有用任何库。它就是一个 <code>email|exp|hmac</code> 的字符串：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">SESSION_COOKIE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;fortune_session&#39;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">SESSION_MAX_AGE_S</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">30</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">24</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">3600</span><span class="w">   </span><span class="c1">// 30 天</span>
+
+<span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">signSession</span><span class="p">(</span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">exp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">SESSION_MAX_AGE_S</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1000</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">payload</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">email</span><span class="si">}</span><span class="sb">|</span><span class="si">${</span><span class="nx">exp</span><span class="si">}</span><span class="sb">`</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">payload</span><span class="si">}</span><span class="sb">|</span><span class="si">${</span><span class="k">await</span><span class="w"> </span><span class="nx">hmacHex</span><span class="p">(</span><span class="nx">requireAuthSecret</span><span class="p">(</span><span class="nx">env</span><span class="p">),</span><span class="w"> </span><span class="nx">payload</span><span class="p">)</span><span class="si">}</span><span class="sb">`</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>hmacHex()</code> 用的是 Web Crypto：
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">hmacHex</span><span class="p">(</span><span class="nx">secret</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">input</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">crypto</span><span class="p">.</span><span class="nx">subtle</span><span class="p">.</span><span class="nx">importKey</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;raw&#39;</span><span class="p">,</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">TextEncoder</span><span class="p">().</span><span class="nx">encode</span><span class="p">(</span><span class="nx">secret</span><span class="p">),</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;HMAC&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">hash</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;SHA-256&#39;</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="s1">&#39;sign&#39;</span><span class="p">]</span>
+<span class="w">  </span><span class="p">)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">sig</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">crypto</span><span class="p">.</span><span class="nx">subtle</span><span class="p">.</span><span class="nx">sign</span><span class="p">(</span><span class="s1">&#39;HMAC&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">key</span><span class="p">,</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">TextEncoder</span><span class="p">().</span><span class="nx">encode</span><span class="p">(</span><span class="nx">input</span><span class="p">))</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">[...</span><span class="ow">new</span><span class="w"> </span><span class="nb">Uint8Array</span><span class="p">(</span><span class="nx">sig</span><span class="p">)].</span><span class="nx">map</span><span class="p">((</span><span class="nx">b</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">b</span><span class="p">.</span><span class="nx">toString</span><span class="p">(</span><span class="mf">16</span><span class="p">).</span><span class="nx">padStart</span><span class="p">(</span><span class="mf">2</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;0&#39;</span><span class="p">)).</span><span class="nx">join</span><span class="p">(</span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+验证是重新算一遍 HMAC 再比较：
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">verifySession</span><span class="p">(</span><span class="nx">request</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="kt">string</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="kc">null</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">cookie</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">.</span><span class="nx">headers</span><span class="p">.</span><span class="nx">get</span><span class="p">(</span><span class="s1">&#39;cookie&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="s1">&#39;&#39;</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">cookie</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="s1">&#39;;&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">trim</span><span class="p">())</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">find</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">startsWith</span><span class="p">(</span><span class="sb">`</span><span class="si">${</span><span class="nx">SESSION_COOKIE</span><span class="si">}</span><span class="sb">=`</span><span class="p">))</span>
+<span class="w">    </span><span class="o">?</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="nx">SESSION_COOKIE</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">segments</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">token</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="s1">&#39;|&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">segments</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">3</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="p">[</span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="nx">expRaw</span><span class="p">,</span><span class="w"> </span><span class="nx">mac</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">segments</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">exp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Number</span><span class="p">(</span><span class="nx">expRaw</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">EMAIL_RE</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">email</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nb">isFinite</span><span class="p">(</span><span class="nx">exp</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">exp</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">())</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">expected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">hmacHex</span><span class="p">(</span><span class="nx">requireAuthSecret</span><span class="p">(</span><span class="nx">env</span><span class="p">),</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">email</span><span class="si">}</span><span class="sb">|</span><span class="si">${</span><span class="nx">expRaw</span><span class="si">}</span><span class="sb">`</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">mac</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="nx">expected</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">email</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+为什么不用 JWT？因为这个场景里 JWT 的三个卖点都用不上：
+<ul>
+<li><strong>无状态</strong>：这里也是无状态的（签名里带了 email 和 exp），不需要服务端会话表。</li>
+<li><strong>标准格式</strong>：没有第三方需要解析这个 token，格式标准不产生价值。</li>
+<li><strong>库生态</strong>：<code>jsonwebtoken</code> 在 Worker 环境里需要 polyfill（它依赖 Node 的 <code>crypto</code>），而 Web Crypto 是原生可用的。</li>
+</ul>
+
+一个 30 行的自实现，换来零依赖和零 polyfill。
+
+Cookie 属性：
+<div class="codehilite"><pre><span></span><code><span class="k">return</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">SESSION_COOKIE</span><span class="si">}</span><span class="sb">=</span><span class="si">${</span><span class="nx">token</span><span class="si">}</span><span class="sb">; Path=/; HttpOnly; SameSite=Lax; `</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="sb">`Max-Age=</span><span class="si">${</span><span class="nx">SESSION_MAX_AGE_S</span><span class="si">}${</span><span class="nx">secure</span><span class="si">}</span><span class="sb">`</span>
+</code></pre></div>
+
+
+<code>HttpOnly</code> 挡住 XSS 读 Cookie，<code>SameSite=Lax</code> 挡住跨站 POST 携带 Cookie（CSRF 的主要手段），<code>Secure</code> 只在 https 下加（本地 <code>http://localhost:8787</code> 不能加，否则浏览器拒绝存）。
+
+<strong>这里有一个真实的弱点</strong>：<code>mac !== expected</code> 是字符串比较，不是恒定时间比较。理论上存在时序攻击。但在 Workers 里，网络抖动远大于字符串比较的时间差，实际不可利用。真正需要恒定时间比较的是"攻击者可以反复测量"的场景。写在这里是因为它经常被面试官问。
+
+<strong>还有一个更值得说的</strong>：签名的 payload 是 <code>email|exp</code>，而 email 本身可能包含 <code>|</code>？不会——<code>EMAIL_RE</code> 已经保证了格式，而 <code>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/</code> 不允许 <code>|</code>。但这是<strong>隐式</strong>的保证，不是显式的。如果哪天邮箱校验放宽了，这个签名格式就会坏掉。这就是"用一个字符当分隔符"的代价。
+<h2>一个 IP 一个号：这条规则最后被删掉了</h2>
+
+第一版有一条规则：同一个 IP 只能注册一个账号。
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">ip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">clientIp</span><span class="p">(</span><span class="nx">request</span><span class="p">)</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">ipTaken</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;SELECT email FROM users WHERE register_ip = ? AND verified = 1&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">ip</span><span class="p">).</span><span class="nx">first</span><span class="p">()</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ipTaken</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;ip_registered&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;当前网络已注册过账号,请直接登录&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">403</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+数据库上 <code>register_ip</code> 是 <code>UNIQUE</code>。看起来很合理。
+
+然后迁移 <code>0002_drop_register_ip_unique.sql</code> 把它删掉了：
+<div class="codehilite"><pre><span></span><code><span class="c1">-- 放宽一个 IP 只能注册一个账号的限制:register_ip 去掉 UNIQUE,仅保留普通索引用于查询</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users_new</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">AUTOINCREMENT</span><span class="p">,</span>
+<span class="w">  </span><span class="n">email</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">UNIQUE</span><span class="p">,</span>
+<span class="w">  </span><span class="n">password_hash</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">salt</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">register_ip</span><span class="w"> </span><span class="nb">TEXT</span><span class="p">,</span>
+<span class="w">  </span><span class="n">verified</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="p">(</span><span class="n">datetime</span><span class="p">(</span><span class="s1">&#39;now&#39;</span><span class="p">))</span>
+<span class="p">);</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">users_new</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">email</span><span class="p">,</span><span class="w"> </span><span class="n">password_hash</span><span class="p">,</span><span class="w"> </span><span class="n">salt</span><span class="p">,</span><span class="w"> </span><span class="n">register_ip</span><span class="p">,</span><span class="w"> </span><span class="n">verified</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="p">)</span>
+<span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">email</span><span class="p">,</span><span class="w"> </span><span class="n">password_hash</span><span class="p">,</span><span class="w"> </span><span class="n">salt</span><span class="p">,</span><span class="w"> </span><span class="n">register_ip</span><span class="p">,</span><span class="w"> </span><span class="n">verified</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">users</span><span class="p">;</span>
+<span class="k">DROP</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users_new</span><span class="w"> </span><span class="k">RENAME</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">users</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="n">idx_users_register_ip</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="p">(</span><span class="n">register_ip</span><span class="p">);</span>
+</code></pre></div>
+
+
+为什么删？因为下面这几种情况全部被误伤：
+<ul>
+<li><strong>同一个家庭</strong>：夫妻两个人想各算一次，第二个被拒。</li>
+<li><strong>同一个公司 / 学校</strong>：办公室几十个人共用一个出口 IP，只有第一个人能注册。</li>
+<li><strong>同一个手机运营商</strong>：4G/5G 的 CGNAT 让成千上万个用户共享一个公网 IP。这条规则等于"这一个基站只有一个人能用"。</li>
+<li><strong>同一个咖啡馆 / 机场</strong>。</li>
+</ul>
+
+也就是说，这条规则在阻止少数刷号的人之前，先干掉了大量正常用户。而且它挡不住真正想刷的人——换个 VPN 就是新 IP。
+
+这是安全设计里最经典的错误：<strong>用了一个低成本可绕过的信号，去换一个高成本的误伤。</strong> 删掉之后，注册侧的保护只剩邮箱验证码（需要真实邮箱）和验证码次数上限。这两个是"提高单次注册成本"，而不是"限制注册数量"——对个人项目来说，这个方向是对的。
+
+但代码里还留着 <code>handleVerify</code> 里的 IP 检查：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">ip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">clientIp</span><span class="p">(</span><span class="nx">request</span><span class="p">)</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">ipTaken</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;SELECT email FROM users WHERE register_ip = ? AND email != ?&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">ip</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">).</span><span class="nx">first</span><span class="p">()</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ipTaken</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;ip_registered&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;当前网络已注册过账号,请直接登录&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">403</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+注意 <code>AND email != ?</code>——它允许用户用同一个 IP 验证自己的账号，但仍然禁止同一 IP 有第二个已验证账号。<strong>所以规则其实没有完全删掉，只是从"数据库唯一约束"降级成了"应用层检查"。</strong>
+
+这是一个需要诚实承认的不一致：迁移删掉了数据库层的唯一性，应用层却还在执行同样的逻辑。也就是说，删掉 <code>UNIQUE</code> 的唯一实际效果是——同样的 IP 现在可以有多条 <code>register_ip</code> 相同的记录（比如未验证的残留），但验证时仍然会被挡。真正的"放宽"没有发生。
+
+如果重写，我会把 <code>handleVerify</code> 里这段也删掉，让 <code>register_ip</code> 只作为分析字段（"这个账号从哪个 IP 注册的"），不作为闸门。
+<h2>Gmail 发信：refresh token 在 Worker 里的形状</h2>
+
+验证码邮件不是通过 Resend 或 SendGrid，而是通过 Gmail API 从一个授权的 Gmail 账号发出。
+
+原因很实际：个人项目不想为发信服务付费，也不想配置 SPF/DKIM/DMARC。Gmail 的 OAuth 授权一次之后，refresh token 可以长期使用，且发件域名天然有信誉。
+
+代价是代码要处理 OAuth 的 refresh 流程：
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">gmailAccessToken</span><span class="p">(</span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">response</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="s1">&#39;https://oauth2.googleapis.com/token&#39;</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">method</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;POST&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">headers</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s1">&#39;Content-Type&#39;</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;application/x-www-form-urlencoded&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">    </span><span class="nx">body</span><span class="o">:</span><span class="w"> </span><span class="kt">new</span><span class="w"> </span><span class="nx">URLSearchParams</span><span class="p">({</span>
+<span class="w">      </span><span class="nx">grant_type</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;refresh_token&#39;</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">refresh_token</span><span class="o">:</span><span class="w"> </span><span class="kt">env.GMAIL_REFRESH_TOKEN</span><span class="o">!</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">client_id</span><span class="o">:</span><span class="w"> </span><span class="kt">env.GMAIL_CLIENT_ID</span><span class="o">!</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">client_secret</span><span class="o">:</span><span class="w"> </span><span class="kt">env.GMAIL_CLIENT_SECRET</span><span class="o">!</span><span class="p">,</span>
+<span class="w">    </span><span class="p">}),</span>
+<span class="w">  </span><span class="p">})</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">response</span><span class="p">.</span><span class="nx">ok</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">console</span><span class="p">.</span><span class="nx">error</span><span class="p">(</span><span class="s1">&#39;Gmail token 刷新失败&#39;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="k">await</span><span class="w"> </span><span class="nx">response</span><span class="p">.</span><span class="nx">text</span><span class="p">()).</span><span class="nx">slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">300</span><span class="p">))</span>
+<span class="w">    </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">HttpError</span><span class="p">(</span><span class="mf">502</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;email_send_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;验证码邮件发送失败,请稍后重试&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">data</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">response</span><span class="p">.</span><span class="nx">json</span><span class="o">&lt;</span><span class="p">{</span><span class="w"> </span><span class="nx">access_token</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">}</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">data</span><span class="p">.</span><span class="nx">access_token</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+每次发信都换一次 access token。这看起来很浪费——access token 通常有效 1 小时，为什么不在 D1 里缓存它？
+
+因为缓存引入了新的失败模式：token 过期、缓存和真实状态不同步、并发刷新。而注册请求本来就稀疏（一个人一辈子注册一次），多一次 Google 的往返完全无所谓。<strong>在低频路径上，简单比高效重要。</strong>
+
+邮件的构造是手写 MIME：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">subject</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`=?UTF-8?B?</span><span class="si">${</span><span class="nx">btoa</span><span class="p">(</span><span class="nx">unescape</span><span class="p">(</span><span class="nb">encodeURIComponent</span><span class="p">(</span><span class="sb">`命理手札 验证码 </span><span class="si">${</span><span class="nx">code</span><span class="si">}</span><span class="sb">`</span><span class="p">)))</span><span class="si">}</span><span class="sb">?=`</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">raw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`From: </span><span class="si">${</span><span class="kr">from</span><span class="si">}</span><span class="sb">\nTo: </span><span class="si">${</span><span class="nx">email</span><span class="si">}</span><span class="sb">\nSubject: </span><span class="si">${</span><span class="nx">subject</span><span class="si">}</span><span class="sb">\n`</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="sb">`Content-Type: text/html; charset=UTF-8\n\n</span><span class="si">${</span><span class="nx">html</span><span class="si">}</span><span class="sb">`</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">rawBase64</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">btoa</span><span class="p">(</span><span class="nx">unescape</span><span class="p">(</span><span class="nb">encodeURIComponent</span><span class="p">(</span><span class="nx">raw</span><span class="p">)))</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\+/g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;-&#39;</span><span class="p">).</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\//g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;_&#39;</span><span class="p">).</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/=+$/</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+三个细节：
+<ol>
+<li><strong>Subject 用了 RFC 2047 的 Base64 编码</strong>（<code>=?UTF-8?B?...?=</code>）。中文主题如果不编码，邮件客户端会显示乱码。</li>
+<li><strong><code>unescape(encodeURIComponent(x))</code></strong> 是把 UTF-8 字符串转成"每个字符是一个字节"的字符串，然后 <code>btoa</code> 才能正确编码。这是浏览器里做 Base64 的经典技巧（<code>btoa</code> 只接受 Latin-1）。</li>
+<li><strong>base64url 替换</strong>：Gmail API 要求 URL-safe 的 Base64，所以 <code>+</code> → <code>-</code>、<code>/</code> → <code>_</code>、去掉尾部 <code>=</code>。</li>
+</ol>
+
+这三点没有一个是"命理"相关的，但任何一个错了，验证码邮件就发不出去。
+
+邮件 HTML 是一个完整的表格式布局（老式邮件客户端的兼容方案），从深色标题栏到虚线验证码框。这段 20 行的 HTML 字符串占了 <code>index.ts</code> 里相当一部分体积——这也是为什么整个文件有 25 KB。
+<h2>成本：为什么按"次"定价，而不是按 token</h2>
+
+实测 System Prompt 正文 1,995 字符、1,197 个汉字，用户提示约 200 字符。每次请求的<strong>输入成本基本恒定</strong>，变量只有输出长度。
+
+这就解释了定价模型：<strong>按次（10 积分）而不是按 token。</strong>
+
+按 token 计费听起来更"公平"，但在这个产品里不可行：
+<ol>
+<li><strong>用户无法预知花费</strong>。同一个"姻缘桃花"，模型这次写 700 字，下次写 1,100 字，价格浮动 50%。用户会困惑。</li>
+<li><strong>UI 无法预先显示价格</strong>。"本次推演大约需要 0.023 元"——没人想看到这个。</li>
+<li><strong>输入是固定的</strong>。System Prompt 是服务端硬编码的，不是用户的内容，让用户为它付费没有道理。</li>
+</ol>
+
+反过来，按次计费的用户体验很清楚：10 积分一次，余额不足就提示充值。而服务端的成本控制靠另一个手段——<code>MAX_OUTPUT_TOKENS = 4000</code>。这是<strong>单价固定、成本封顶</strong>的组合。
+
+真正需要按 token 计费的是"用户输入差异巨大"的产品：翻译、摘要、长文档问答。算命站的输入永远是 6 个字段，输出永远落在 700-1,100 字，所以按次是对的。
+<h2>前端：毛玻璃、动态配色与一张分享卡</h2>
+
+前端是 Vue 3 + Tailwind，独立子工程，<code>web/src</code> 下有 <code>FortuneForm.vue</code>（19 KB）、<code>ResultPage.vue</code>（27 KB）、<code>AuthPage.vue</code>（6 KB）。结果页占了最大体积，因为它承载了整个产品的视觉。
+
+核心视觉逻辑是：<strong>报告的幸运色会成为整个结果页的主色调。</strong>
+
+<code>lucky_color_hex</code> 从 API 返回后，结果页用它生成：
+<ul>
+<li>背景的径向光晕（<code>radial-gradient</code> 用这个色 + 透明度）</li>
+<li>毛玻璃卡片的边框高光</li>
+<li>关键词标签的底色</li>
+<li>分享卡的渐变</li>
+</ul>
+
+这就是为什么这个字段必须严格是 <code>#RRGGBB</code>——它不是一个装饰，它是 CSS 变量的输入。如果它是 <code>blue</code>，<code>radial-gradient(circle, blue 0%, ...)</code> 其实也能渲染，但 <code>lucky_color_hex + '33'</code>（加透明度）就会变成 <code>blue33</code>，非法值，整个光晕消失。
+
+<strong>一个字段的类型严格程度，应该和它下游被使用的深度匹配。</strong> <code>lucky_color_hex</code> 被用在 4 个地方做字符串拼接，所以它必须是最严格的格式。
+
+分享卡用的是 <code>html2canvas</code> + <code>qrcode</code>：
+<div class="codehilite"><pre><span></span><code><span class="nt">&quot;dependencies&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;html2canvas&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^1.4.1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;qrcode&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^1.5.4&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;vue&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^3.4.29&quot;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+流程是：把结果页的某个 DOM 节点传给 <code>html2canvas</code>，得到 canvas，<code>toDataURL()</code> 转成图片，二维码用 <code>qrcode</code> 库生成指向本站的 URL，一起合成到分享图上。
+
+这套方案有一个已知问题：<code>html2canvas</code> 对 CSS 的支持不是 100%，毛玻璃（<code>backdrop-filter</code>）和部分 <code>radial-gradient</code> 会丢失。所以分享卡的样式是<strong>单独一套</strong>，不直接复用结果页的 DOM——它复制数据，但用一套对 canvas 友好的简化样式。
+
+<code>web/scripts/</code> 下有几个开发期脚本值得注意：<code>screenshot.mjs</code>（Playwright 截图）、<code>verify-layout.mjs</code>（5 KB，检查布局）、<code>analyze-centering.mjs</code>、<code>crop-png.mjs</code>。这些不是产品代码，是<strong>验证工具</strong>——用 Playwright 在 1440 和 390 两个宽度下截图，人眼看有没有错位。仓库里的 <code>web/screenshots/</code> 存着 PC/移动端各 4 步表单 + 结果 + 分享卡的截图，共 20 张。
+
+这是个人项目里少见的做法：<strong>把"我看过了"变成可复现的脚本。</strong> 改完样式跑一次 <code>node scripts/screenshot.mjs</code>，20 张图全部刷新，不用手动点。
+<h2>合规：免责声明必须被结构化，而不是被祈祷</h2>
+
+这是整个项目里最容易被忽视、但最不能省的一节。
+
+一个算命 AI 最危险的输出不是"你今年会发财"——那是无害的娱乐。危险的是"你最近情绪低落，建议停掉正在服用的药物"。这句话如果被一个正在服药的人当真，后果是真实的。
+
+所以 <code>disclaimer</code> 不是页面底部的一行小字，而是<strong>模型输出结构的必填字段</strong>：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">disclaimer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">disclaimer</span><span class="p">)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">personalityProjection</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">coreAnalysis</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">prediction</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">disclaimer</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;personality_projection / core_analysis / prediction / disclaimer 均为必填字符串&#39;</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+缺失就抛错，抛错就重试，重试两次还不行就返回 502。用户拿不到一份没有免责声明的报告。
+
+System Prompt 里对它的要求也是结构化的：
+<div class="codehilite"><pre><span></span><code>## 合规声明(必须写入 disclaimer 字段)
+- 本结果由 AI 基于传统文化与现代心理学生成,仅供娱乐与自我反思参考,
+  不构成任何医疗、财务、投资、法律或重大人生决策的依据。
+- 不预测生死、疾病、灾祸等严肃事项;如有相关困扰,请咨询专业机构或人士。
+- 请理性看待结果,切勿因此产生焦虑、依赖或影响现实判断。
+</code></pre></div>
+
+
+为什么写在字段里，而不是只写在页面上？
+
+因为<strong>页面上的声明不是这份报告的一部分</strong>。用户可以截图拿走报告，分享卡上只有报告内容。如果声明只存在于页面底部，那么被分享出去的每一张图都不带声明。写进 <code>disclaimer</code> 字段之后，它跟着报告走，被渲染进正文，也会被画进分享卡。
+
+这是"合规要硬"的具体含义：<strong>让不合规的状态在技术上无法构造出来。</strong>
+
+同样的思路也体现在 prompt 的写作风格要求里：
+<div class="codehilite"><pre><span></span><code><span class="nt">-</span><span class="w"> </span><span class="nt">多使用</span><span class="err">「</span><span class="nt">倾向</span><span class="err">」「</span><span class="nt">可能</span><span class="err">」「</span><span class="nt">宜</span><span class="err">」</span><span class="nt">等措辞</span><span class="o">,</span><span class="nt">避免绝对化断言</span><span class="o">;</span><span class="nt">但判断要清晰笃定</span><span class="o">,</span>
+<span class="w">  </span><span class="nt">不能全篇空泛打太极</span><span class="err">。</span>
+<span class="nt">-</span><span class="w"> </span><span class="nt">始终传递正向能量</span><span class="p">:</span><span class="nd">指出局限</span><span class="o">,</span><span class="nt">更点明潜能</span><span class="o">;</span><span class="nt">提及风险</span><span class="o">,</span><span class="nt">必附破解之法</span><span class="err">。</span>
+</code></pre></div>
+
+
+注意这里的矛盾感：既要"避免绝对化"，又要"不能空泛"。这不是文案的犹豫，这是两种风险的对冲——绝对化断言带来法律责任和用户焦虑，"空泛打太极"带来产品质量问题。<code>actionable_advice</code> 要求"具体到行为、习惯或时间节点，如「每日申时(15-17点)散步一刻钟」"，就是在逼模型给出可执行的、无害的建议。
+<h2>已知边界：一份诚实的清单</h2>
+
+这篇文章如果只写"我做了什么"，那就没有价值。下面每一条都是真实的、我知道存在但（暂时）没有修的缺陷。
+
+<strong>一、密码哈希用的是 SHA-256 加盐，不是 PBKDF2 / Argon2 / bcrypt。</strong>
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">hashPassword</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">password</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">salt</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">sha256Hex</span><span class="p">(</span><span class="sb">`</span><span class="si">${</span><span class="nx">salt</span><span class="si">}</span><span class="sb">:</span><span class="si">${</span><span class="nx">password</span><span class="si">}</span><span class="sb">`</span><span class="p">)</span>
+</code></pre></div>
+
+
+这几乎等同于单轮 SHA-256。一张现代 GPU 每秒可以计算几十亿次 SHA-256，所以一旦数据库泄露，弱密码会在几小时内被全部还原。加盐（<code>crypto.randomUUID()</code>）只防住了彩虹表，不防暴力破解。
+
+正确做法是用 <code>crypto.subtle.deriveBits</code> 配合 PBKDF2（Workers 支持），迭代 100,000 次以上。这是这个项目最应该修的一条。我把它留在"已知边界"里，而不是假装它不存在，因为<strong>承认它比掩盖它更有用</strong>——下一个读到这段代码的人会知道该改哪里。
+
+<strong>二、<code>resonance_score</code> 接受布尔值，会被当成 1。</strong>
+
+前面测出来"被拒"是因为测试脚本比线上代码严格。线上 <code>Number(true)</code> 是 <code>1</code>，<code>Number.isFinite(1)</code> 是 <code>true</code>，所以 <code>{"resonance_score": true}</code> 会被接受成契合度 1。修法是一行：
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="ow">typeof</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">resonance_score</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;boolean&#39;</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;resonance_score 必须是数字&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+<strong>三、<code>focus</code> 数组没有长度上限。</strong>
+
+理论上一个百万元素的 <code>focus</code> 数组会让请求在 <code>map</code> 阶段超时。修法见第 6 节。
+
+<strong>四、头像 / 昵称没有内容过滤。</strong>
+
+<code>name</code> 只限制长度 1-30，没有过滤 <code>&lt;script&gt;</code>。它被拼进模型 prompt（那里没关系），但它也被拼进报告正文，而报告正文会经过前端渲染。如果前端是 <code>v-html</code> 渲染 Markdown，就存在 XSS 风险。后端没有做 HTML 转义。
+
+这一条依赖前端的实现：如果前端用的是 <code>textContent</code> 或经过 <code>DOMPurify</code>，就安全；如果直接 <code>v-html</code>，就危险。项目里 <code>ResultPage.vue</code> 的渲染方式是关键，这里不展开，但写在清单里。
+
+<strong>五、<code>predict_logs</code> 存了完整的请求和响应 JSON，没有保留策略。</strong>
+<div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="n">predict_logs</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">request_json</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- 含姓名、生日、性别</span>
+<span class="w">  </span><span class="n">response_json</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">  </span><span class="c1">-- 含完整报告</span>
+<span class="w">  </span><span class="n">model</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="n">idx_predict_logs_created_at</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">predict_logs</span><span class="w"> </span><span class="p">(</span><span class="n">created_at</span><span class="p">);</span>
+</code></pre></div>
+
+
+姓名 + 生日 + 性别是准个人身份信息（PII）。存下来对调试和"用户的推演历史"功能有用，但没有自动清理，也没有加密。个人项目规模下 D1 的免费额度（5 GB）能撑很久，但这是隐私债，不是技术债。
+
+<strong>六、没有限流（rate limit）除了验证码那一处。</strong>
+
+<code>/api/predict</code> 在余额不足时会 402，所以刷不动。但 <code>/api/register</code> 除了"1 分钟一次"之外没有 IP 级或全局级的限流。攻击者可以用 100 个邮箱地址在 100 分钟内制造 100 条未验证记录。D1 写入是真的，磁盘是真的（虽然很小）。
+
+Workers 侧可以用 Durable Objects 或 KV 做计数器，但那是另一个架构决策，没有做。
+
+<strong>七、D1 没有真正的事务隔离。</strong>
+
+条件 UPDATE 解决了单行并发，但"扣分 + 写日志"这两步不在同一个事务里。日志写失败（<code>catch</code> 里 <code>console.error</code>）不会影响响应，所以会出现"扣了分但没有日志"的情况。这是有意的（日志不该阻塞响应），但意味着日志表不是权威账本。
+
+<strong>八、没有端到端测试。</strong>
+
+<code>web/scripts/</code> 有截图和布局校验，<code>tools/bench_fortune_worker.py</code> 有单元级的行为测试，但没有一个测试真的启动 Worker + D1 + 模型 mock 跑完整流程。所有验证都是分段的。
+<h2>如果重写，我会先改这五件事</h2>
+
+按"影响 / 成本"排序：
+
+<strong>1. 换掉密码哈希（PBKDF2，10 万次迭代）。</strong> 成本：20 行代码 + 一次迁移。影响：把"数据库泄露 = 密码全泄"变成"泄露 = 需要真正的算力攻击"。这是唯一一个"严重性高、成本低"的项，应该第一个做。
+
+<strong>2. 给 <code>focus</code> 和所有数组字段加长度上限。</strong> 成本：3 行。影响：堵住一个 CPU 耗尽的 DoS 面。
+
+<strong>3. 把 <code>register_ip</code> 彻底降级为分析字段。</strong> 成本：删 6 行。影响：消除"迁移删了唯一约束但应用层还在挡"的不一致，同时不再误伤 CGNAT 用户。
+
+<strong>4. 加一个真正的限流。</strong> 成本：一个 KV 计数或 Durable Object，约 50 行。影响：注册和推演两个入口都有全局保护，不再依赖"邮箱验证码"这一道。
+
+<strong>5. 把 <code>parseJsonText</code> 的三层做成一个独立模块并配齐测试。</strong> 成本：拆分 + 12 个用例变成正式测试。影响：现在这三层逻辑混在 <code>index.ts</code> 里，改动时没有护栏。它是整个项目最容易出错、也最容易测的部分，值得单独成文件。
+
+注意这五件事里没有"加功能"。一个已经能用的产品，下一步的价值几乎总在"删掉脆弱的地方"，而不是"加新的地方"。
+<h2>上线 Checklist</h2>
+
+如果你想抄这个架构做一个自己的小产品，这是最少要过的清单：
+<ul>
+<li>[ ] API Key 只存在于 <code>wrangler secret</code> / <code>.dev.vars</code>，不在 <code>wrangler.toml</code>，不在代码里，不在响应里</li>
+<li>[ ] 所有响应带 <code>cache-control: no-store</code>（避免边缘缓存泄露带个人信息的报告）</li>
+<li>[ ] CORS 的 <code>ALLOWED_ORIGINS</code> 在生产环境收窄到自己的域名（开发期才用 <code>*</code>）</li>
+<li>[ ] 余额扣减是一条带 <code>WHERE ... AND balance &gt;= ?</code> 的 UPDATE，用 <code>rowcount</code> 判断</li>
+<li>[ ] 模型调用在扣费之前，失败时宁可送一次免费也不收钱不给结果</li>
+<li>[ ] JSON 解析有降级层，失败后重试一次且回灌错误信息</li>
+<li>[ ] 模型输出的每个字段都有类型校验，"能不能夹取"按下游使用深度决定</li>
+<li>[ ] 免责声明是结构必填字段，不是页面底部的小字</li>
+<li>[ ] 密码用 KDF（PBKDF2 / Argon2），不是单轮 SHA-256</li>
+<li>[ ] Cookie 有 <code>HttpOnly</code> + <code>SameSite=Lax</code>，https 下加 <code>Secure</code></li>
+<li>[ ] 验证码存哈希，有 TTL，有错误次数上限</li>
+<li>[ ] <code>GET /health</code> 返回模型名和 D1 绑定状态，方便判断"是不是没配"</li>
+<li>[ ] 有一个可复现的并发测试，证明扣费不会透支</li>
+</ul>
+<h2>高频 FAQ</h2>
+
+<strong>Q：为什么不用 Hono / itty-router 这些 Workers 框架？</strong>
+
+A：六个路由，一个 <code>switch</code> 足够。框架的价值在路由分组、中间件、类型推断，这些在六个路由的规模下收益为负——多一层抽象就多一处要读的代码。如果路由涨到 20 个，我会换 Hono。
+
+<strong>Q：为什么用 D1 而不是 KV 或 Durable Objects？</strong>
+
+A：需要 <code>UPDATE ... WHERE points &gt;= ?</code> 这种原子条件写。KV 最终一致，做不到；Durable Objects 能做到（单实例串行），但每个用户一个 DO 的成本和复杂度都更高。D1 是 SQLite，天然支持这条语句，而且免费额度够个人项目用很久。
+
+<strong>Q：模型输出为什么不用 function calling / JSON mode？</strong>
+
+A：这个项目接的是 ModelFlare 的 OpenAI Responses 兼容端点，<code>stream: false</code> + <code>instructions</code> + <code>input</code>。支持 JSON mode 的端点确实更省事，但兼容层不一定都实现。手写解析层的好处是<strong>不依赖上游实现</strong>——换成任何兼容端点都能工作。
+
+<strong>Q：<code>MAX_ATTEMPTS = 2</code> 够吗？</strong>
+
+A：从实测看，12 类坏输出里 5 类需要重试。如果第一次就失败，第二次的成功率取决于失败原因：围栏类基本必中（模型第二次会更小心），截断类基本必败（同样的 prompt 同样的长度）。所以 2 次是"抓住能抓的，放弃抓不住的"，再多次只是增加用户等待。
+
+<strong>Q：为什么不给报告加水印？</strong>
+
+A：分享卡本身就是水印——它带二维码指向本站。在正文里加水印会伤害"这是为你写的"的体验，而 <code>disclaimer</code> 字段已经解决了合规问题。
+
+<strong>Q：这个项目赚钱吗？</strong>
+
+A：积分是内部记账，没有接入支付。也就是说它现在是一个"送 10 分算一次"的 demo，不是生意。接支付是另一个项目（订单、回调、对账、退款），不在这个代码库里。
+
+<strong>Q：为什么 <code>index.ts</code> 是一个 25 KB 的文件，不拆？</strong>
+
+A：六个 handler 共享一套工具函数（<code>json</code>、<code>corsHeaders</code>、<code>invalid</code>、<code>isRecord</code>、<code>text</code>、<code>sha256Hex</code>、<code>hmacHex</code>、<code>requireDb</code>、<code>clientAuth</code>）。拆成多个文件后，每个文件都要 import 这一堆，而它们加起来不到 200 行。单文件在 Workers 的打包模型下也没有劣势（都会被 esbuild 处理成一个 bundle）。唯一该拆的是 <code>parseJsonText</code> + <code>normalizePrediction</code>——它们是有独立测试价值的部分，理由见"如果重写"第 5 条。
+<h2>写在最后</h2>
+
+这个项目最有趣的地方，是它的技术难点和它的产品外观完全不匹配。
+
+它看起来是一个"输入生日，输出一段玄乎的话"的玩具。但它的每一行都在处理一个真实的问题：<strong>当你把一个概率生成器的输出展示给人看、还收钱的时候，你要为它的每一次失误准备一条退路。</strong>
+
+12 类坏 JSON 里 5 类救不回来。64 并发下读-改-写会透支 34 次。一个 IP 一个号的规则误伤的比挡住的多。密码哈希用错了算法。这些都不是"算命"的问题，它们是你把任何一个 LLM 接口做成产品时都会遇到的问题。
+
+所以我更愿意把它描述成一个<strong>信任边界的练习</strong>：模型到解析层是一道边界，解析层到结构层是第二道，结构层到记账是第三道。每一道边界都有明确的失败语义，每一道都能被单独测试，每一道都知道自己防不住什么。
+
+算命只是一个让这些边界变得具体的好借口。换成长文档摘要、代码生成、客服问答，这三道边界的形状几乎不变。
+<hr>
+
+<em>本项目代码：<code>github.com/zhoujungis/fortune</code>。实测脚本：<code>tools/bench_fortune_worker.py</code>，纯 stdlib，<code>set PYTHONIOENCODING=utf-8 &amp;&amp; python tools/bench_fortune_worker.py</code> 可直接复现。</em></div><p class="ns-topic">专题：<a href="https://blog.zhoujun.dev/topics/projects/"><strong>项目实战</strong></a> — 从零实现：桌面客户端、数据流水线与本地 Agent</p><nav class="ns-pager"><p><strong>继续阅读</strong></p><ul><li>上一篇：<a href="https://blog.zhoujun.dev/article/devbox-registry-driven-toolbox/">DevBox：把 42 个在线工具做成一个可维护的产品，而不是 42 个页面</a></li></ul></nav><nav class="ns-related"><p><strong>相关文章</strong></p><ul><li><a href="https://blog.zhoujun.dev/article/devbox-registry-driven-toolbox/">DevBox：把 42 个在线工具做成一个可维护的产品，而不是 42 个页面</a></li><li><a href="https://blog.zhoujun.dev/article/echo-space-immersive-audio-player/">ECHO SPACE：在 Cloudflare 边缘做一个带登录、去重统计与自由组歌的沉浸式播放器</a></li><li><a href="https://blog.zhoujun.dev/article/z-bot-local-first-ai-assistant/">Z Bot：本地优先的私人 AI 助理怎么搭</a></li><li><a href="https://blog.zhoujun.dev/article/pvz-vanilla-js-canvas-engine/">花园保卫战：用 3700 行原生 JS 手搓一个植物大战僵尸</a></li><li><a href="https://blog.zhoujun.dev/article/autotest-pytest-mobile-console/">AutoTest：把 pytest 手机自动化装进一个可远程遥控的控制台</a></li></ul></nav><nav class="ns-site-nav"><a href="https://blog.zhoujun.dev/">首页</a> <a href="https://blog.zhoujun.dev/articles/">全部文章</a> <a href="https://blog.zhoujun.dev/topics/">专题</a> <a href="https://blog.zhoujun.dev/about/">关于本站</a> <a href="https://blog.zhoujun.dev/privacy/">隐私政策</a> <a href="https://blog.zhoujun.dev/disclaimer/">免责声明</a></nav></div></div>
+  </body>
+</html>

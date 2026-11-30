@@ -108,6 +108,7 @@ export const TOPICS = [
       'happy-games-24-games-zero-framework-guide',
       'google-matter-smart-home-dev-guide',
       'devbox-registry-driven-toolbox',
+      'fortune-worker-trust-boundaries',
     ],
   },
 ]

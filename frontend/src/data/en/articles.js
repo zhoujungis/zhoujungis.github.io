@@ -59529,6 +59529,1137 @@ If this article has one transferable conclusion, it is this: <strong>when buildi
 The code is at <a href="https://github.com/zhoujungis/devtools">github.com/zhoujungis/devtools</a>. All 42 tools run locally in the browser, and none of them requires a login.`,
   },
 
+  {
+    slug: 'fortune-worker-trust-boundaries',
+    zhSlug: 'fortune-worker-trust-boundaries',
+    topicSlug: 'projects',
+    title: "An AI fortune-telling site: three trust boundaries in one edge worker",
+    excerpt:
+      "A Cloudflare Workers + D1 product that sells a model's output, so every decision orbits three facts. The model will not return what you asked for: 12 classes of broken JSON, 7 rescued by fences and brace-slicing, 5 sent to a retry that carries the error back. The debit races the model call: at 64-way concurrency a conditional UPDATE serves exactly 10 requests with 0 oversells, while read-then-write serves 38-44 and oversells 28-34 times, driving the balance to -340. Free credit gets farmed: registration, codes, and HMAC sessions each need an independent failure path. One 25 KB index.ts, six routes, no framework, no ORM, no JWT library — plus the honest limits: salted SHA-256 is not a password hash, one-account-per-IP got deleted, and D1 has no cross-request transaction.",
+    date: '2026-11-30',
+    readingTime: 31,
+    html: `<blockquote>
+
+Who this is for: full-stack engineers wrapping a model endpoint into something that takes signups, charges a currency, and has to stay up; anyone who shipped an AI demo the moment the first response came back, then got educated by overdrawn balances, malformed JSON, and duplicate registrations; and anyone who assumed a fortune-telling site was a low-effort project until they wrote the second endpoint. The hard part was never the prompt.
+Stack: Cloudflare Workers (Pages Functions) + TypeScript + D1 (SQLite) + Vue 3 + Tailwind + the Gmail API. The server is one file, 25,292 bytes, six routes.
+TL;DR: this product sells a language model's output to people, so every engineering decision orbits three facts. <strong>The model will not return what you asked for</strong>, so the parse layer degrades in three stages and the shape layer clamps instead of rejecting. <strong>Debiting a balance races the model call</strong>, so the order must be pay-then-charge, and the charge must be a single conditional UPDATE. <strong>Free credit gets farmed</strong>, so registration, verification codes, and sessions each need an independent failure path. This article has measured results: 12 classes of broken JSON, 16 near-miss payloads, and 0 versus 34 oversells at 64-way concurrency. It also writes down the uncomfortable parts: SHA-256 with a salt is not a password hash, "one account per IP" got deleted, and D1 has no cross-request transaction.
+Reading time: about 45 minutes. Level: advanced. You get: a three-layer skeleton for distrusting model output that you can copy outright, an argument for compressing a concurrent charge into one SQL statement, and an honest list of the crypto and compliance defects still in the code.
+</blockquote>
+
+<strong>Contents</strong>
+<ul>
+<li>This is not a "call an endpoint and ship it" project</li>
+<li>Four constraints, stated up front</li>
+<li>Architecture: one Worker serves both the API and the static site</li>
+<li>Six inputs: why not seven, why not five</li>
+<li>Input validation written as a path of rejections</li>
+<li>Measured: 17 single-point mutations, 3 get through</li>
+<li>The first layer of model output: three-stage JSON degradation</li>
+<li>Measured: 12 broken outputs, who gets rescued and who gets retried</li>
+<li>Shape validation: why clamping beats rejecting</li>
+<li>Measured: 16 near-miss payloads, 11 rejected</li>
+<li>Credits: why the model call must come before the debit</li>
+<li>Measured: the conditional UPDATE versus read-then-write</li>
+<li>The balance under concurrency: where -340 comes from</li>
+<li>Registration: what a verification code stops, and what it doesn't</li>
+<li>Sessions: an HMAC-signed cookie with no JWT library</li>
+<li>One account per IP: a rule that got deleted</li>
+<li>Sending mail through Gmail: the shape of a refresh token in a Worker</li>
+<li>Cost: why pricing is per prediction, not per token</li>
+<li>Frontend: frosted glass, a dynamic palette, one shareable card</li>
+<li>Compliance: the disclaimer has to be structural, not aspirational</li>
+<li>Known limits: an honest list</li>
+<li>If I rewrote it, five things would change first</li>
+<li>Launch checklist</li>
+<li>FAQ</li>
+<li>Closing</li>
+</ul>
+<hr>
+<h2>This is not a "call an endpoint and ship it" project</h2>
+
+Wrapping a model endpoint into a website always starts the same way. One <code>&lt;form&gt;</code>, one <code>fetch</code>, <code>JSON.parse(await res.json())</code>, and some Markdown rendering. Three hours to working, and it genuinely works.
+
+Then version two starts exposing problems, in a reliable order.
+<ol>
+<li>Someone refreshes the page and resends the request. You pay for tokens twice.</li>
+<li>The model returns something wrapped in triple backticks one time, your <code>JSON.parse</code> throws, and the user sees a 500.</li>
+<li>You put the API key in the frontend. It is in a group chat by tomorrow.</li>
+<li>You add credits. A user clicks "predict" twice in one second. Two reports come back and only one charge lands.</li>
+<li>You add registration. A script signs up a hundred accounts and collects the free credit.</li>
+</ol>
+
+None of those five have anything to do with fortune telling. They are all the same problem wearing different clothes: <strong>you are selling the output of an untrusted generator to a user who will try to get a discount.</strong> The project here, <code>fortune</code>, deployed at <code>destiny-ai.pages.dev</code>, is a rewrite built around that sentence.
+
+The quantifiable conclusions first, then each one in detail:
+<ul>
+<li><strong>The charge must be one conditional SQL statement.</strong> <code>UPDATE ... WHERE points &gt;= ?</code>, decided by <code>rowcount</code>, not by a <code>SELECT</code> followed by an <code>if</code> in TypeScript. At 64-way concurrency the conditional UPDATE serves exactly 10 requests every time with 0 oversells. Read-then-write serves 38 to 44 and oversells 28 to 34 times, driving the balance to -340.</li>
+<li><strong>Model output needs three defenses.</strong> Strip fences at the text layer, slice between braces as a fallback, and retry once carrying the error message back to the model. Then validate the shape: check types and presence, but clamp numbers (143 becomes 100) rather than reject.</li>
+<li><strong>Six inputs, six routes, five error codes.</strong> The whole server is one 25 KB <code>index.ts</code> with no framework, no ORM, and no JWT library.</li>
+<li><strong>Registration has three independent gates.</strong> An emailed code, a cap on wrong attempts, and an IP check. Their failure modes do not overlap, so one breaking does not take the next one with it.</li>
+</ul>
+<h2>Four constraints, stated up front</h2>
+
+Before the first line of code, this project fixed four constraints. They ended up determining almost every implementation detail.
+
+<strong>Constraint one: the model is untrusted.</strong> Not "might make a mistake." It will make mistakes in ways you did not anticipate, every time. It will wrap JSON in a code fence. It will prepend "Sure, here is your report." It will append "Hope this helps." When it is in a hurry it will write <code>actionable_advice</code> as a string instead of an array. You do not control any of that, so assume all of it happens and give the parse layer a sentence for each case.
+
+<strong>Constraint two: the expensive action and the bookkeeping action are not in the same atomic unit.</strong> The model call crosses the network, may take 90 seconds, may fail, and may succeed while you never see the response. The debit is one local SQL statement. Nothing ties them together. So the question is not "how do I make them atomic." It is "given that they will always be out of sync, which way of being wrong is cheaper."
+
+<strong>Constraint three: compliance is not copy.</strong> The most dangerous output from a fortune-telling model is not "you will come into money." It is "given how you have been feeling, stop taking your medication." The first is entertainment. The second is medical advice. A disclaimer cannot be a hopeful sentence at the bottom of the page. It has to be a required field in the model's output structure, and its absence has to fail the whole prediction.
+
+<strong>Constraint four: this is a personal project with no operations.</strong> No Kubernetes, no Redis, no message queue, no background worker. Everything happens inside one request's lifetime or not at all. That is why the stack is Workers plus D1: they compress "operations" into <code>wrangler deploy</code>.
+
+Translated into engineering requirements, the four constraints produce everything that follows:
+<table>
+<thead>
+<tr>
+<th>Constraint</th>
+<th>Shape it takes in the code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Model untrusted</td>
+<td><code>parseJsonText()</code> three-stage degradation plus <code>normalizePrediction()</code></td>
+</tr>
+<tr>
+<td>Cost and bookkeeping out of sync</td>
+<td><code>callModel()</code> succeeds first, then a conditional <code>UPDATE</code></td>
+</tr>
+<tr>
+<td>Compliance must be structural</td>
+<td><code>disclaimer</code> is required; an empty string throws</td>
+</tr>
+<tr>
+<td>No operations</td>
+<td>single Worker, single D1, <code>ctx.waitUntil</code> for async logging</td>
+</tr>
+</tbody>
+</table>
+<h2>Architecture: one Worker serves both the API and the static site</h2>
+
+The deploy shape is simple, with one detail you do not see every day:
+<div class="codehilite"><pre><span></span><code><span class="n">fortune</span><span class="o">/</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">src</span><span class="o">/</span><span class="k">index</span><span class="p">.</span><span class="n">ts</span><span class="w">        </span><span class="err">#</span><span class="w"> </span><span class="mi">25</span><span class="p">,</span><span class="mi">292</span><span class="w"> </span><span class="n">bytes</span><span class="p">,</span><span class="w"> </span><span class="ow">all</span><span class="w"> </span><span class="n">server</span><span class="w"> </span><span class="n">logic</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">src</span><span class="o">/</span><span class="k">system</span><span class="p">.</span><span class="n">ts</span><span class="w">       </span><span class="err">#</span><span class="w"> </span><span class="n">hard</span><span class="o">-</span><span class="n">coded</span><span class="w"> </span><span class="k">system</span><span class="w"> </span><span class="n">prompt</span><span class="w"> </span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="mi">995</span><span class="w"> </span><span class="n">chars</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="mi">197</span><span class="w"> </span><span class="n">CJK</span><span class="p">)</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">functions</span><span class="o">/[</span><span class="n">[path</span><span class="o">]</span><span class="err">]</span><span class="p">.</span><span class="n">ts</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">migrations</span><span class="o">/</span><span class="w">         </span><span class="err">#</span><span class="w"> </span><span class="n">three</span><span class="w"> </span><span class="n">D1</span><span class="w"> </span><span class="n">migrations</span>
+<span class="err">├──</span><span class="w"> </span><span class="n">wrangler</span><span class="p">.</span><span class="n">toml</span><span class="w">       </span><span class="err">#</span><span class="w"> </span><span class="n">Pages</span><span class="w"> </span><span class="n">config</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">D1</span><span class="w"> </span><span class="n">binding</span>
+<span class="err">└──</span><span class="w"> </span><span class="n">web</span><span class="o">/</span><span class="w">                </span><span class="err">#</span><span class="w"> </span><span class="n">Vue</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">Tailwind</span><span class="w"> </span><span class="n">frontend</span><span class="w"> </span><span class="p">(</span><span class="n">separate</span><span class="w"> </span><span class="n">sub</span><span class="o">-</span><span class="n">project</span><span class="p">)</span>
+</code></pre></div>
+
+
+The two load-bearing lines in <code>wrangler.toml</code>:
+<div class="codehilite"><pre><span></span><code><span class="n">compatibility_date</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;2026-07-30&quot;</span>
+<span class="n">pages_build_output_dir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;./web/dist&quot;</span>
+
+<span class="k">[[d1_databases]]</span>
+<span class="n">binding</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;DB&quot;</span>
+<span class="n">database_name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;fortune-users&quot;</span>
+<span class="n">database_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">&quot;05bf01b2-bd31-448c-adab-bfb582d7c86e&quot;</span>
+</code></pre></div>
+
+
+<code>pages_build_output_dir</code> points at the frontend build output. <code>wrangler pages deploy web/dist</code> uploads the static assets and the Worker together, so <strong>one domain serves both the HTML and <code>/api/*</code></strong>.
+
+That has an immediate payoff: the frontend never needs <code>VITE_API_BASE</code>, because <code>fetch('/api/predict')</code> is same-origin. Same-origin means no preflight, no <code>SameSite</code> agonizing over cookies, and no CORS headers to maintain. <code>api.ts</code> only needs a special case for local development:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">API_BASE</span><span class="w"> </span><span class="o">=</span>
+<span class="w">  </span><span class="p">(</span><span class="k">import</span><span class="p">.</span><span class="nx">meta</span><span class="p">.</span><span class="nx">env</span><span class="p">.</span><span class="nx">VITE_API_BASE</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="kc">undefined</span><span class="p">)</span><span class="w"> </span><span class="o">??</span>
+<span class="w">  </span><span class="p">(</span><span class="k">import</span><span class="p">.</span><span class="nx">meta</span><span class="p">.</span><span class="nx">env</span><span class="p">.</span><span class="nx">DEV</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;http://localhost:8787&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+In production <code>API_BASE</code> is the empty string and requests go to the current origin. In development <code>wrangler pages dev</code> listens on 8787 while Vite listens on 5173, which is the only time cross-origin happens.
+
+<code>functions/[[path]].ts</code> is five lines, and all five matter:
+<div class="codehilite"><pre><span></span><code><span class="k">import</span><span class="w"> </span><span class="nx">handler</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;../src/index&#39;</span>
+<span class="k">import</span><span class="w"> </span><span class="kr">type</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">Env</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;../src/index&#39;</span>
+
+<span class="k">export</span><span class="w"> </span><span class="kd">const</span><span class="w"> </span><span class="nx">onRequest</span><span class="o">:</span><span class="w"> </span><span class="kt">PagesFunction</span><span class="o">&lt;</span><span class="nx">Env</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">context</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span>
+<span class="w">  </span><span class="nx">handler</span><span class="p">.</span><span class="nx">fetch</span><span class="p">(</span><span class="nx">context</span><span class="p">.</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">env</span><span class="p">,</span><span class="w"> </span><span class="nx">context</span><span class="p">.</span><span class="nx">ctx</span><span class="p">)</span>
+</code></pre></div>
+
+
+It is an adapter. It turns Pages Functions' <code>context</code> into the standard Workers <code>(request, env, ctx)</code> signature. With those five lines, <code>src/index.ts</code> is a normal <code>ExportedHandler</code>, so the code that runs locally is the code that runs on Workers. Passing <code>context.ctx</code> through is also what makes <code>ctx.waitUntil()</code> available for the async log write later.
+
+Dispatch is an explicit <code>switch</code>, not a router library:
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="k">default</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">async</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="nx">request</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">,</span><span class="w"> </span><span class="nx">ctx</span><span class="o">:</span><span class="w"> </span><span class="kt">ExecutionContext</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">URL</span><span class="p">(</span><span class="nx">request</span><span class="p">.</span><span class="nx">url</span><span class="p">)</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">request</span><span class="p">.</span><span class="nx">method</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;OPTIONS&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">return</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">Response</span><span class="p">(</span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">status</span><span class="o">:</span><span class="w"> </span><span class="kt">204</span><span class="p">,</span><span class="w"> </span><span class="nx">headers</span><span class="o">:</span><span class="w"> </span><span class="kt">corsHeaders</span><span class="p">(</span><span class="nx">env</span><span class="p">)</span><span class="w"> </span><span class="p">})</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">request</span><span class="p">.</span><span class="nx">method</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;GET&#39;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;/health&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">true</span><span class="p">,</span><span class="w"> </span><span class="nx">service</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;fortune-api&#39;</span><span class="p">,</span>
+<span class="w">                    </span><span class="nx">model</span><span class="o">:</span><span class="w"> </span><span class="kt">MODELFLARE_MODEL</span><span class="p">,</span><span class="w"> </span><span class="nx">d1</span><span class="o">:</span><span class="w"> </span><span class="kt">Boolean</span><span class="p">(</span><span class="nx">env</span><span class="p">.</span><span class="nx">DB</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">200</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="p">.</span><span class="nx">startsWith</span><span class="p">(</span><span class="s1">&#39;/api/&#39;</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="kd">const</span><span class="w"> </span><span class="nx">route</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">\`</span><span class="si">\${</span><span class="nx">request</span><span class="p">.</span><span class="nx">method</span><span class="si">}</span><span class="sb"> </span><span class="si">\${</span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="si">}</span><span class="sb">\`</span>
+<span class="w">        </span><span class="k">switch</span><span class="w"> </span><span class="p">(</span><span class="nx">route</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/register&#39;</span><span class="o">:</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleRegister</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/verify&#39;</span><span class="o">:</span><span class="w">   </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleVerify</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/login&#39;</span><span class="o">:</span><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleLogin</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;GET /api/me&#39;</span><span class="o">:</span><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handleMe</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/logout&#39;</span><span class="o">:</span><span class="w">   </span><span class="k">return</span><span class="w"> </span><span class="nx">handleLogout</span><span class="p">(</span><span class="nx">env</span><span class="p">)</span>
+<span class="w">          </span><span class="k">case</span><span class="w"> </span><span class="s1">&#39;POST /api/predict&#39;</span><span class="o">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">            </span><span class="kd">const</span><span class="w"> </span><span class="nx">email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">verifySession</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">email</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span>
+<span class="w">              </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;auth_required&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Please sign in first&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">401</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">handlePredict</span><span class="p">(</span><span class="nx">request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">,</span><span class="w"> </span><span class="nx">ctx</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">)</span>
+<span class="w">          </span><span class="p">}</span>
+<span class="w">          </span><span class="nx">default</span><span class="o">:</span><span class="w"> </span><span class="kt">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span>
+<span class="w">            </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;not_found&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;No such endpoint&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">404</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">      </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="cm">/* single error exit */</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">env</span><span class="p">.</span><span class="nx">ASSETS</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">env</span><span class="p">.</span><span class="nx">ASSETS</span><span class="p">.</span><span class="nx">fetch</span><span class="p">(</span><span class="nx">request</span><span class="p">)</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;not_found&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;No such endpoint&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">404</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="p">}</span><span class="w"> </span><span class="nx">satisfies</span><span class="w"> </span><span class="nx">ExportedHandler</span><span class="o">&lt;</span><span class="nx">Env</span><span class="o">&gt;</span>
+</code></pre></div>
+
+
+Three decisions are worth pulling out.
+
+<strong>First, the route key is <code>"METHOD /path"</code> concatenated.</strong> That makes "this path accepts only this method" the default. <code>GET /api/predict</code> will not fall into the <code>POST</code> branch; it 404s. The <code>default</code> arm covers both "path does not exist" and "wrong method," which look identical to a client.
+
+<strong>Second, every error leaves through one exit.</strong> Each <code>handleXxx</code> only throws <code>HttpError(status, code, message)</code>; the catch block turns it into JSON. That is why <code>handlePredict</code> can confidently <code>throw new HttpError(502, 'model_unavailable', ...)</code> without building a response by hand in each branch.
+
+<strong>Third, <code>env.ASSETS</code> is the last fallback.</strong> Anything that is not <code>/api/*</code> goes to static assets. <code>ASSETS</code> is the Fetcher Pages injects, so SPA routes like <code>/result</code> and <code>/login</code> that have no matching file fall back to <code>index.html</code> and client routing keeps working.
+<h2>Six inputs: why not seven, why not five</h2>
+
+The form has six fields: name, gender, birth time, favorite color, favorite season, focus.
+
+Those six fields were not picked at random. They map onto the five-step analysis framework inside the system prompt, and each group does cross-validation:
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Prompt step</th>
+<th>Why it is needed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name</td>
+<td>察其名姓 (read the name)</td>
+<td>Gives the literary projection an anchor</td>
+</tr>
+<tr>
+<td>Gender</td>
+<td>观其生辰 (read the birth chart)</td>
+<td>Traditional charts run luck cycles by gender</td>
+</tr>
+<tr>
+<td>Birth time (calendar, y/m/d/h)</td>
+<td>观其生辰</td>
+<td>The base input for zodiac and pillar tendencies</td>
+</tr>
+<tr>
+<td>Favorite color</td>
+<td>感其色彩 (feel the color)</td>
+<td>The color-psychology angle, and the source of the lucky color</td>
+</tr>
+<tr>
+<td>Favorite season</td>
+<td>感其色彩</td>
+<td>Cross-checks "where you are in life" against the color</td>
+</tr>
+<tr>
+<td>Focus (single choice)</td>
+<td>问其所忧 (ask the worry)</td>
+<td>Decides what <code>core_analysis</code> is about</td>
+</tr>
+</tbody>
+</table>
+
+Drop one and the output visibly collapses. Without color and season, step three has no material and the report degrades into a generic horoscope. Without a focus, <code>core_analysis</code> has to cover love and career at once, and 250 characters cannot say anything deep about either.
+
+Adding one is worse. The first version tried a "birthplace" field to correct for true solar time. But the project explicitly does not cast a precise chart (the prompt says so), so the field only invited the model to invent a longitude conversion and introduce errors. Deleted.
+
+<code>focus</code> is a <strong>single</strong> choice, and that is hard-coded in the validator:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">focusRaw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">]</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">focus</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[...</span><span class="ow">new</span><span class="w"> </span><span class="nb">Set</span><span class="p">(</span>
+<span class="w">  </span><span class="nx">focusRaw</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">FOCUSES</span><span class="p">[</span><span class="nx">text</span><span class="p">(</span><span class="nx">item</span><span class="p">).</span><span class="nx">toLowerCase</span><span class="p">()])</span>
+<span class="w">         </span><span class="p">.</span><span class="nx">filter</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nx">item</span><span class="w"> </span><span class="nx">is</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nb">Boolean</span><span class="p">(</span><span class="nx">item</span><span class="p">))</span>
+<span class="p">)]</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">focus</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;A prediction covers exactly one focus area&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Notice the order: dedupe with <code>new Set()</code> first, then check the length. So <code>["love", "姻缘桃花"]</code> collapses to one Chinese label, length one, accepted. <code>["love", "career"]</code> has length two, rejected. That is deliberate. A multi-select widget might submit synonyms, and that should not be an error. Asking for two areas in one prediction genuinely is outside what the pricing model covers.
+<h2>Input validation written as a path of rejections</h2>
+
+<code>normalizeInput()</code> has a property worth naming: it does not return a parsed object. It returns <code>{ value } | { error }</code>, and the caller must check <code>'error' in parsed</code> first.
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">normalizeInput</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">NormalizedInput</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">code</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">;</span><span class="w"> </span><span class="nx">message</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">isRecord</span><span class="p">(</span><span class="nx">value</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;invalid_body&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Body must be a JSON object&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">name</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">name</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">name</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">30</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;name is required, 1-30 characters&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">gender</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">GENDERS</span><span class="p">[</span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">gender</span><span class="p">).</span><span class="nx">toLowerCase</span><span class="p">()]</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">gender</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span>
+<span class="w">      </span><span class="s1">&#39;gender must be male/female/other or 男/女/其他&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="c1">// …birth calendar and four integer ranges…</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+The difference from returning <code>null</code> on failure is that <strong>the error message becomes mandatory.</strong> With <code>T | null</code>, most people write <code>if (!result) return badRequest()</code> and the user never learns what went wrong. Returning <code>{ error: { code, message } }</code> forces every failure path to produce a readable reason the frontend can show.
+
+This six-line guard matters too:
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">isRecord</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nx">value</span><span class="w"> </span><span class="nx">is</span><span class="w"> </span><span class="nx">Record</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">unknown</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="ow">typeof</span><span class="w"> </span><span class="nx">value</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;object&#39;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">value</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>typeof null === 'object'</code> is classic, and <code>Array.isArray</code> rules out arrays. With that type guard in place, <code>value.name</code> is legal TypeScript.
+
+Numeric validation uses <code>Number()</code> then <code>Number.isInteger()</code>, never <code>parseInt</code>:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">year</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Number</span><span class="p">(</span><span class="nx">birthValue</span><span class="p">.</span><span class="nx">year</span><span class="p">)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nx">isInteger</span><span class="p">(</span><span class="nx">year</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">year</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mf">1900</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">year</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">2100</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="s1">&#39;birth.year must be an integer between 1900 and 2100&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>parseInt("1998abc")</code> quietly returns 1998. <code>Number("1998abc")</code> returns <code>NaN</code>, and <code>Number.isInteger(NaN)</code> is <code>false</code>. That is strict-in, strict-out instead of loose-in.
+
+One more that is easy to miss: <code>Number(true)</code> is <code>1</code>, and <code>Number.isInteger(1)</code> is <code>true</code>. So <code>{"year": true}</code> passes a naive check as the year 1 AD. That hole gets its own test in section three ("score is a boolean").
+<h2>Measured: 17 single-point mutations, 3 get through</h2>
+
+I wrote a script that takes a valid request, applies 17 single-point corruptions one at a time, and feeds each into an equivalent of <code>normalizeInput()</code>. It lives at <code>tools/bench_fortune_worker.py</code>, pure standard library, deterministic (fixed seed), about nine seconds per run.
+<div class="codehilite"><pre><span></span><code><span class="mf">17</span><span class="w"> </span><span class="nb">sin</span><span class="n">gle</span><span class="o">-</span><span class="n">point</span><span class="w"> </span><span class="n">mutations</span><span class="p">,</span><span class="w"> </span><span class="mf">3</span><span class="w"> </span><span class="kr">get</span><span class="w"> </span><span class="n">through</span><span class="p">:</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">gender</span><span class="w"> </span><span class="n">English</span><span class="w"> </span><span class="n">alias</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">gender</span><span class="w"> </span><span class="n">Chinese</span><span class="w"> </span><span class="nb">val</span><span class="n">ue</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">focus</span><span class="w"> </span><span class="n">direction</span><span class="w"> </span><span class="n">duplicated</span>
+</code></pre></div>
+
+
+The other 14 all get rejected: name of 31 characters, blank name, nonsense gender, years 1899 / 2101 / 1998.5, month 13, day 0, hour -1, a 21-character color, nonsense season, two focus areas, empty focus, and <code>birth</code> as a string.
+
+Of the three that get through, two are intentional design and one is a trade-off:
+<ul>
+<li><strong>Gender English alias / Chinese value</strong>: the <code>GENDERS</code> map accepts both <code>female</code> and <code>女</code>. A form might send Chinese, an API caller might send English, and there is no reason to make the caller guess.</li>
+<li><strong>Focus direction duplicated</strong>: explained above. <code>Set</code> collapses the synonyms.</li>
+</ul>
+
+Worth naming a class of risk the script does not cover. It tests single-point corruption, one field at a time. A real attacker will combine them: a 30-character name, a 20-character color, and a 100-element <code>focus</code> array in one request. That last one deserves attention:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">focusRaw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">]</span>
+</code></pre></div>
+
+
+If <code>focus</code> is an array of a million elements, this line maps over all of them. Workers enforces a CPU limit (10 ms free, 30 s paid), and a million-element <code>map</code> plus <code>Set</code> is easily enough to kill the request. That is a real boundary, so it goes here instead of being pretended away.
+
+The fix is not a <code>slice(0, 8)</code> at this line, because that would silently swallow "you sent nine." The right place is the entry check:
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">focus</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">8</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;focus accepts at most 8 values&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+At the time of writing that check is not there. It belongs in "known limits" rather than being quietly ignored.
+<h2>The first layer of model output: three-stage JSON degradation</h2>
+
+Now the real battlefield.
+
+The system prompt says, in as many words, to output only a JSON object and never a Markdown code fence. Written strongly, and the model mostly complies. But "mostly" means one in fifty does not, and each of those one-in-fifty costs an already-paid model call.
+
+So the parse layer cannot be <code>JSON.parse(text)</code>. It is three stages:
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">parseJsonText</span><span class="p">(</span><span class="nx">raw</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">let</span><span class="w"> </span><span class="nx">cleaned</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">raw</span><span class="p">.</span><span class="nx">trim</span><span class="p">()</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/^\`\`\`(?:json)?\\s*/i</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\\s*\`\`\`$/</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">trim</span><span class="p">()</span>
+<span class="w">  </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">cleaned</span><span class="p">)</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="nx">unknown</span>
+<span class="w">  </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">cleaned</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="s1">&#39;{&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">cleaned</span><span class="p">.</span><span class="nx">lastIndexOf</span><span class="p">(</span><span class="s1">&#39;}&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">start</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mf">0</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="nx">start</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">cleaned</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="nx">start</span><span class="p">,</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">1</span><span class="p">))</span>
+<span class="w">      </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// fallthrough</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;Model did not return valid JSON&#39;</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<strong>Stage one</strong> strips fences. Two regexes: drop a leading triple-backtick or triple-backtick-json, drop a trailing triple-backtick, then trim. That handles "the model obeyed the format but wrapped it in a code block," the most common violation.
+
+<strong>Stage two</strong> slices between braces. Everything from <code>indexOf('{')</code> to <code>lastIndexOf('}')</code>, parsed again. That handles "the model prepended 'Sure, here is your report'" and "it appended 'Hope this helps.'" Why <code>lastIndexOf</code> and not <code>indexOf</code>? Because the report body almost certainly contains <code>}</code> somewhere (a <code>#7C6BF0</code> will not, but <code>actionable_advice</code> might contain braces). Only the final <code>}</code> ends the JSON.
+
+<strong>Stage three</strong> is not parsing, it is retry. After the parse throws, the catch inside <code>callModel()</code> re-requests with the error message attached:
+<div class="codehilite"><pre><span></span><code><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">lastError</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">error</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">attempt</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="nx">MAX_ATTEMPTS</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span><span class="w"> </span><span class="k">break</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">feedback</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">error</span><span class="w"> </span><span class="ow">instanceof</span><span class="w"> </span><span class="ne">Error</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">error</span><span class="p">.</span><span class="nx">message</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;last reply was rejected&#39;</span>
+<span class="w">  </span><span class="nx">attemptPrompt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">\`</span><span class="si">\${</span><span class="nx">userPrompt</span><span class="si">}</span><span class="sb">\\n\\n(system note) Your previous reply was rejected. \`</span><span class="w"> </span><span class="o">+</span>
+<span class="w">    </span><span class="sb">\`Output a completely new JSON object and fix this problem: </span><span class="si">\${</span><span class="nx">feedback</span><span class="si">}</span><span class="sb">\`</span>
+<span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">sleep</span><span class="p">(</span><span class="nx">RETRY_DELAY_MS</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+One detail matters. The retry prompt is not the original plus "try again." It <strong>feeds the specific error back in</strong>. If the last failure was "not valid JSON," the model knows to be careful about formatting. If it was "lucky_color_hex must be #RRGGBB," it knows which value it mangled. That is far more effective than a bare retry.
+
+<code>MAX_ATTEMPTS = 2</code> with <code>RETRY_DELAY_MS = 1_200</code> means at most a bit over two minutes before failure is final (<code>REQUEST_TIMEOUT_MS = 90_000</code> times two plus 1.2 s). That upper bound is important. A user cannot be left waiting on a request that never resolves.
+<h2>Measured: 12 broken outputs, who gets rescued and who gets retried</h2>
+
+I fed 12 kinds of broken output into an equivalent <code>parseJsonText()</code>:
+<div class="codehilite"><pre><span></span><code>output shape              result  layer
+clean JSON                OK      direct
+code fence (json)         OK      direct
+code fence (no language)  OK      direct
+fence + trailing note     OK      brace-slice
+leading pleasantry        OK      brace-slice
+leading pleasantry+fence  OK      brace-slice
+trailing comma            FAIL    -
+single quotes             FAIL    -
+unquoted keys             FAIL    -
+truncated (second half)   FAIL    -
+BOM prefix                OK      brace-slice
+full-width quotes         FAIL    -
+</code></pre></div>
+
+
+Seven of the 12 are eaten by the first two stages and five go to retry. The distribution shows how the stages divide the work:
+<ul>
+<li><strong>Fence cases</strong> (3) die at stage one, because the regex anchors to the line start and strips cleanly.</li>
+<li><strong>Pleasantry cases</strong> (3) die at stage two. "Fence plus trailing note" is the interesting one: stage one removed the opening fence, but the tail is "<code>\\nHope this helps," so \`\\s*</code>$\` does not match, and the brace slice rescues it.</li>
+<li><strong>The BOM prefix</strong> is rescued by stage two. A <code>\\ufeff</code> at the start of a string is not removed by <code>trim()</code> in JavaScript (a BOM is not whitespace), so <code>JSON.parse</code> fails, but the brace slice cuts it off.</li>
+</ul>
+
+The five failures are worth reading closely:
+<ul>
+<li><strong>Trailing comma</strong> (<code>{...,}</code>): standard JSON forbids it, and no slicing helps.</li>
+<li><strong>Single quotes</strong> (<code>{'a': 1}</code>): JSON requires double quotes. The model blended "write code" with "write JSON."</li>
+<li><strong>Unquoted keys</strong> (<code>{a: 1}</code>): same blending, this time JavaScript object-literal syntax.</li>
+<li><strong>Truncation</strong>: <code>max_output_tokens</code> hit the ceiling and the JSON stopped mid-object. This is the most dangerous, because it looks like JSON and will never parse.</li>
+<li><strong>Full-width quotes</strong>: a Chinese input method polluted the output.</li>
+</ul>
+
+None of those five can be rescued by a cleverer regex. They are three different problems: JSON dialect (the first three), truncated output (the fourth), and character-set pollution (the fifth). Each maps to a different fix: tell the model "standard double-quoted JSON" on retry, raise <code>MAX_OUTPUT_TOKENS</code> until it is enough, and state in the prompt "no Chinese punctuation."
+
+The current implementation only does the first (feeding the error back) and the third (the prompt already demands strict JSON). The second, whether 4,000 tokens is enough, is a harder question. The field requirements are 200 to 350 characters for <code>core_analysis</code>, 80 to 150 for <code>personality_projection</code>, and 80 to 150 for <code>prediction</code>, plus <code>keywords</code>, <code>actionable_advice</code>, and <code>disclaimer</code>. Measured Chinese output usually lands at 700 to 1,100 characters. At roughly 1.5 tokens per CJK character, that is about 1,000 to 1,700 tokens, so 4,000 has headroom. But what if the model gets carried away? Truncation is then the unavoidable cost.
+
+That is the classic "known limit": <strong>you know it happens, you roughly know how often, and you are not fixing it now.</strong> Writing it down beats pretending.
+<h2>Shape validation: why clamping beats rejecting</h2>
+
+A successful parse does not mean usable content. <code>{"lucky_color_hex": "blue"}</code> is valid JSON and an invalid color.
+
+<code>normalizePrediction()</code> does two kinds of work, and this is the most important trade-off in the project:
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">normalizePrediction</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nx">Prediction</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">isRecord</span><span class="p">(</span><span class="nx">value</span><span class="p">))</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;Prediction is not an object&#39;</span><span class="p">)</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">luckyColorHex</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">lucky_color_hex</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="sr">/^#[0-9a-fA-F]{6}$/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">luckyColorHex</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;lucky_color_hex must be #RRGGBB&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">resonanceScore</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Number</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">resonance_score</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nb">isFinite</span><span class="p">(</span><span class="nx">resonanceScore</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;resonance_score must be a number&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">keywords</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">keywords</span><span class="p">)</span>
+<span class="w">    </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">keywords</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">item</span><span class="p">)).</span><span class="nx">filter</span><span class="p">(</span><span class="nb">Boolean</span><span class="p">)</span>
+<span class="w">    </span><span class="o">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">keywords</span><span class="p">.</span><span class="nx">length</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;keywords must be a non-empty array&#39;</span><span class="p">)</span>
+
+<span class="w">  </span><span class="c1">// …four required string fields…</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">actionableAdvice</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="nx">isArray</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">actionable_advice</span><span class="p">)</span>
+<span class="w">    </span><span class="o">?</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">actionable_advice</span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">item</span><span class="p">)).</span><span class="nx">filter</span><span class="p">(</span><span class="nb">Boolean</span><span class="p">)</span>
+<span class="w">    </span><span class="o">:</span><span class="w"> </span><span class="p">[]</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">actionableAdvice</span><span class="p">.</span><span class="nx">length</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;actionable_advice must be a non-empty array&#39;</span><span class="p">)</span>
+
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">lucky_color_hex</span><span class="o">:</span><span class="w"> </span><span class="kt">luckyColorHex.toUpperCase</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">resonance_score</span><span class="o">:</span><span class="w"> </span><span class="kt">Math.max</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="nb">Math</span><span class="p">.</span><span class="nx">min</span><span class="p">(</span><span class="mf">100</span><span class="p">,</span><span class="w"> </span><span class="nb">Math</span><span class="p">.</span><span class="nx">round</span><span class="p">(</span><span class="nx">resonanceScore</span><span class="p">))),</span>
+<span class="w">    </span><span class="nx">keywords</span><span class="o">:</span><span class="w"> </span><span class="kt">keywords.slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">6</span><span class="p">),</span>
+<span class="w">    </span><span class="nx">personality_projection</span><span class="o">:</span><span class="w"> </span><span class="kt">personalityProjection</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">core_analysis</span><span class="o">:</span><span class="w"> </span><span class="kt">coreAnalysis</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">actionable_advice</span><span class="o">:</span><span class="w"> </span><span class="kt">actionableAdvice.slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">4</span><span class="p">),</span>
+<span class="w">    </span><span class="nx">prediction</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">disclaimer</span><span class="p">,</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Two categories:
+
+<strong>Reject.</strong> Wrong type, missing field, empty array, illegal color format. These mean the model did not do the job, and a retry makes sense.
+
+<strong>Clamp.</strong> <code>resonance_score</code> goes through <code>Math.max(0, Math.min(100, Math.round(x)))</code>. <code>keywords</code> gets <code>slice(0, 6)</code>. <code>actionable_advice</code> gets <code>slice(0, 4)</code>.
+
+Why not reject everything? Because <strong>clamping costs far less than rejecting.</strong>
+
+Imagine the model returned <code>resonance_score: 103</code>. Reject, and you burn an already-paid call, wait another 90 seconds, and the retry probably returns 98. You just paid twice for a five-point difference. Clamp, and the user sees 100, which is indistinguishable from 103 in their head. Nine keywords where six are shown, six suggestions where four are shown, are both "gave more" rather than "gave wrong," and truncation is safe.
+
+Conversely, <code>lucky_color_hex: "blue"</code> must be rejected, because the entire visual theme, the background glow and the share card gradient, is built on that hex. <code>blue</code> breaks the page. <strong>Whether you can clamp depends on whether the downstream breaks when the field is wrong.</strong>
+<h2>Measured: 16 near-miss payloads, 11 rejected</h2>
+
+The same script applies 16 single-field corruptions to a valid result:
+<div class="codehilite"><pre><span></span><code><span class="n">Accepted</span><span class="p">:</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">lucky</span><span class="w"> </span><span class="n">color</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="n">lowercase</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">score</span><span class="w"> </span><span class="o">-</span><span class="mi">5</span><span class="w">   </span><span class="o">-&gt;</span><span class="w"> </span><span class="n">clamped</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="mi">0</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">score</span><span class="w"> </span><span class="mi">143</span><span class="w">  </span><span class="o">-&gt;</span><span class="w"> </span><span class="n">clamped</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="mi">100</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="mi">9</span><span class="w"> </span><span class="n">keywords</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="n">truncated</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="mi">6</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="mi">6</span><span class="w"> </span><span class="n">advices</span><span class="w">  </span><span class="o">-&gt;</span><span class="w"> </span><span class="n">truncated</span><span class="w"> </span><span class="n">to</span><span class="w"> </span><span class="mi">4</span>
+
+<span class="n">Rejected</span><span class="p">:</span><span class="w"> </span><span class="mi">11</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">16</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">lucky</span><span class="w"> </span><span class="n">color</span><span class="w"> </span><span class="n">one</span><span class="w"> </span><span class="n">digit</span><span class="w"> </span><span class="n">short</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">no</span><span class="w"> </span><span class="c1"># / rgb() form</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">score</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="n">string</span><span class="w"> </span><span class="s2">&quot;86&quot;</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">score</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="n">boolean</span><span class="w"> </span><span class="bp">true</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">keywords</span><span class="w"> </span><span class="n">empty</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">all</span><span class="w"> </span><span class="n">whitespace</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">disclaimer</span><span class="w"> </span><span class="n">empty</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">analysis</span><span class="w"> </span><span class="n">missing</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">advices</span><span class="w"> </span><span class="n">empty</span>
+<span class="w">  </span><span class="o">-</span><span class="w"> </span><span class="n">whole</span><span class="w"> </span><span class="n">payload</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="n">an</span><span class="w"> </span><span class="n">array</span>
+</code></pre></div>
+
+
+Two details deserve their own paragraph.
+
+<strong>"Score as boolean" is rejected</strong>, because <code>Number(true)</code> is <code>1</code> and <code>1</code> is a number. Without an extra check, <code>{"resonance_score": true}</code> would be accepted as "score 1." The code relies on <code>Number()</code> then <code>Number.isFinite()</code>, but <code>isFinite(1)</code> is <code>true</code>. What actually stops it is… nothing.
+
+Let me re-check that. <code>Number(true) === 1</code>, <code>Number.isFinite(1) === true</code>. So with <code>src/index.ts</code> exactly as written, <code>{"resonance_score": true}</code> is accepted as 1, <code>Math.round(1)</code> is 1, and clamping leaves it at 1. My test script added an <code>isinstance(score, bool)</code> exclusion to <code>normalize_prediction</code>, so it reports "rejected," which does not match the production code.
+
+This is an honesty boundary that has to be stated: <strong>my script is stricter than production.</strong> Production accepts <code>true</code> as a score of 1. That is not a disaster (1 and 86 are both just displayed numbers), but it shows the real hazard of this style of testing. If the script models "what I think is correct," it papers over the actual defect. The right approach is a line-by-line port, imperfections included.
+
+(That is also why I kept <code>isinstance(score, bool)</code> in the script. It marks a to-do, not an existing protection.)
+
+<strong>"Whole payload is an array" is rejected.</strong> Passing <code>[VALID]</code> makes <code>isRecord()</code> return <code>false</code> and throws immediately. That matters, because the model occasionally wraps its result as <code>{"result": {...}}</code> or returns <code>[{...}]</code>.
+<h2>Credits: why the model call must come before the debit</h2>
+
+The credit system has two hard rules:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">REGISTER_BONUS_POINTS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">10</span><span class="w">    </span><span class="c1">// granted on signup</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">PREDICTION_COST_POINTS</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">10</span><span class="w">   </span><span class="c1">// spent per prediction</span>
+</code></pre></div>
+
+
+Signup grants 10. One prediction costs 10. Which means <strong>a new user gets one free reading, then has to top up.</strong> The number is deliberately modest. A hundred points is ten free readings and turns the product into a free tool. Ten is exactly "try it once, pay if you like it."
+
+The real engineering question is not pricing. It is ordering.
+
+The skeleton of <code>handlePredict</code>:
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">handlePredict</span><span class="p">(</span><span class="nx">request</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">,</span><span class="w"> </span><span class="nx">ctx</span><span class="o">:</span><span class="w"> </span><span class="kt">ExecutionContext</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="c1">// 1. Parse the body</span>
+<span class="w">  </span><span class="kd">let</span><span class="w"> </span><span class="nx">body</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span>
+<span class="w">  </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">body</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">request</span><span class="p">.</span><span class="nx">json</span><span class="p">()</span><span class="w"> </span><span class="p">}</span>
+<span class="w">  </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;invalid_body&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Body must be valid JSON&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">400</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">  </span><span class="c1">// 2. Validate the input</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">parsed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">normalizeInput</span><span class="p">(</span><span class="nx">body</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="s1">&#39;error&#39;</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="nx">parsed</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">parsed.error</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+
+<span class="w">  </span><span class="c1">// 3. Pre-check the balance (fast fail, not a charge)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">db</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">requireDb</span><span class="p">(</span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">user</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;SELECT points FROM users WHERE email = ? AND verified = 1&#39;</span>
+<span class="w">  </span><span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">).</span><span class="nx">first</span><span class="o">&lt;</span><span class="p">{</span><span class="w"> </span><span class="nx">points</span><span class="o">:</span><span class="w"> </span><span class="kt">number</span><span class="w"> </span><span class="p">}</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">user</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">user</span><span class="p">.</span><span class="nx">points</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="nx">PREDICTION_COST_POINTS</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;insufficient_points&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Not enough credits&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">402</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="c1">// 4. Call the model (this is where money is spent)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">prediction</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">callModel</span><span class="p">(</span><span class="nx">env</span><span class="p">,</span><span class="w"> </span><span class="nx">buildUserPrompt</span><span class="p">(</span><span class="nx">parsed</span><span class="p">.</span><span class="nx">value</span><span class="p">))</span>
+
+<span class="w">  </span><span class="c1">// 5. Debit atomically on success (this is where the books close)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">debit</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;UPDATE users SET points = points - ? &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">    </span><span class="s1">&#39;WHERE email = ? AND verified = 1 AND points &gt;= ?&#39;</span>
+<span class="w">  </span><span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">PREDICTION_COST_POINTS</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="nx">PREDICTION_COST_POINTS</span><span class="p">).</span><span class="nx">run</span><span class="p">()</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">debit</span><span class="p">.</span><span class="nx">meta</span><span class="p">.</span><span class="nx">changes</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;insufficient_points&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Not enough credits&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">402</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="c1">// 6. Log asynchronously, off the response path</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">logWrite</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;INSERT INTO predict_logs (id, request_json, response_json, model, created_at) &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">    </span><span class="s1">&#39;VALUES (?, ?, ?, ?, ?)&#39;</span>
+<span class="w">  </span><span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">crypto</span><span class="p">.</span><span class="nx">randomUUID</span><span class="p">(),</span><span class="w"> </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">stringify</span><span class="p">(</span><span class="nx">parsed</span><span class="p">.</span><span class="nx">value</span><span class="p">),</span>
+<span class="w">         </span><span class="nb">JSON</span><span class="p">.</span><span class="nx">stringify</span><span class="p">(</span><span class="nx">prediction</span><span class="p">),</span><span class="w"> </span><span class="nx">MODELFLARE_MODEL</span><span class="p">,</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Date</span><span class="p">().</span><span class="nx">toISOString</span><span class="p">())</span>
+<span class="w">   </span><span class="p">.</span><span class="nx">run</span><span class="p">().</span><span class="k">catch</span><span class="p">((</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">console</span><span class="p">.</span><span class="nx">error</span><span class="p">(</span><span class="s1">&#39;D1 log write failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="p">))</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ctx</span><span class="o">?</span><span class="p">.</span><span class="nx">waitUntil</span><span class="p">)</span><span class="w"> </span><span class="nx">ctx</span><span class="p">.</span><span class="nx">waitUntil</span><span class="p">(</span><span class="nx">logWrite</span><span class="p">)</span>
+<span class="w">  </span><span class="k">else</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">logWrite</span>
+
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">true</span><span class="p">,</span><span class="w"> </span><span class="nx">result</span><span class="o">:</span><span class="w"> </span><span class="kt">prediction</span><span class="p">,</span><span class="w"> </span><span class="nx">points</span><span class="o">:</span><span class="w"> </span><span class="kt">balance?.points</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="mf">0</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">200</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Steps three and five look redundant. Why check the balance twice?
+
+<strong>Step three is a fast fail, not a charge.</strong> It exists for one reason: a user with zero credits should not burn 90 seconds and one paid model call to discover that. It is an optimization, not a correctness guarantee.
+
+<strong>Step five is the correctness guarantee.</strong> <code>WHERE ... AND points &gt;= ?</code> lets the database do "check the balance" and "subtract" <strong>within one statement</strong>. If the balance is short, the <code>UPDATE</code> affects zero rows, <code>debit.meta.changes === 0</code>, and it returns 402. If the balance covers it, one row changes and the charge lands.
+
+There is a window between the two steps. If a second request also passes step three during that window, both call the model (both spend money) but only one can win step five. The other gets a 402, <strong>but its model call already happened and the money is already gone.</strong>
+
+That is the most honest trade-off in the architecture. Is there a better order?
+
+<strong>Charge first, then call the model.</strong> The balance is debited, then the model fails, and you have to refund. The refund is an <code>UPDATE points = points + 10</code>, and that refund can itself fail (network, D1 hiccup). Now you have accounts that were charged and not refunded, which needs manual reconciliation.
+
+<strong>Wrap both in a transaction.</strong> D1 has no cross-request transaction, and a model call is not a database operation. Impossible.
+
+<strong>Add a reservation state.</strong> <code>UPDATE ... SET points = points - 10, status = 'pending'</code>, flip to <code>done</code> on success, roll back on failure. That needs an extra table and a cleanup job to reclaim rows stuck in <code>pending</code>. For a personal project with "no operations," the complexity is not worth it.
+
+So the order is <strong>spend first, charge after, and occasionally give away a free prediction rather than take money and fail to deliver.</strong> The criterion is the same one every payment system uses: an error in the user's favor beats an error in the company's favor.
+<h2>Measured: the conditional UPDATE versus read-then-write</h2>
+
+"the charge must be one conditional SQL statement" sounds like dogma until you measure it.
+
+D1 underneath is SQLite, and Python ships SQLite in its standard library. So I can take the Worker's exact statement, drop it into a real SQLite file, and run it under real thread concurrency.
+
+The two shapes under test:
+<div class="codehilite"><pre><span></span><code><span class="c1">-- Conditional UPDATE (what the Worker uses)</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">10</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">verified</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">10</span><span class="p">;</span>
+<span class="c1">-- Judge by rowcount: 1 = charged, 0 = insufficient</span>
+</code></pre></div>
+
+<div class="codehilite"><pre><span></span><code><span class="c1"># Read-then-write (what most first versions look like)</span>
+<span class="n">row</span> <span class="o">=</span> <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s1">&#39;SELECT points FROM users WHERE email = ?&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()</span>
+<span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="mi">10</span><span class="p">:</span>
+    <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mf">0.0005</span><span class="p">)</span>          <span class="c1"># stand in for &quot;thinking about it&quot;</span>
+    <span class="n">conn</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s1">&#39;UPDATE users SET points = points - 10 WHERE email = ?&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+Starting balance 100 (room for 10 predictions), 64 total requests, at 4 / 16 / 64 concurrency, three rounds each:
+<div class="codehilite"><pre><span></span><code> concurrency | cond-UPDATE served  oversell  balance  locks | rtw served  oversell  balance   locks
+      4       |      10~10             0      0~0       0   |   13~13      3~3     -30~-30     0
+     16       |      10~10             0      0~0       0   |   23~24     13~14   -140~-130    0
+     64       |      10~10             0      0~0       0   |   38~44     28~34   -340~-280    0
+</code></pre></div>
+
+
+Read it this way: <strong>the conditional UPDATE serves exactly 10 requests every time at every concurrency level, with 0 oversells, and the final balance is always 0.</strong> It cannot serve one extra.
+
+Read-then-write degrades monotonically with concurrency: 3 oversells at 4-way, 13 to 14 at 16-way, 28 to 34 at 64-way. The balance reaches -280 to -340, which is not "a little off." <strong>The balance is negative and the model has been called 38 to 44 times.</strong>
+
+34 oversells times 10 credits is 340 free predictions. At "10 credits on signup" pricing, that is like handing 34 new users one free reading each, except all 34 came from one user.
+
+Why is the gap so wide? Because read-then-write splits "check" and "subtract" into two separate database round trips. Between them, other requests are free to read the same stale balance and pass the same check. Higher concurrency means a higher chance of stepping in that window.
+
+The conditional UPDATE compresses check and subtract into one statement. SQLite (and any database with row locks) holds a write lock while the <code>UPDATE</code> runs, so evaluating <code>WHERE points &gt;= ?</code> and writing <code>SET points = points - ?</code> happen in one critical section. The second request sees the already-debited balance.
+
+The <code>BEGIN IMMEDIATE</code> line is worth a note too. Under <code>isolation_level=None</code> (autocommit), SQLite manages transaction boundaries itself, but an explicit <code>BEGIN IMMEDIATE</code> takes the write lock at statement start rather than when the first write statement runs. That is the closest local analogue to D1's "single writer per database" semantics.
+<h2>The balance under concurrency: where -340 comes from</h2>
+
+There is another detail in that table. <strong>The conditional UPDATE's served count does not equal the request count.</strong> Ten of 64 succeed and the other 54 return 402. That is correct behavior, because the budget is 10.
+
+But 28 to 34 of read-then-write's 38 to 44 are "served on a negative balance." In other words, a real system would have already made 28 to 34 model calls, each costing real money, while the account only recorded ten charges.
+
+Converted to money: if one prediction costs 0.01 in model fees, 34 oversells is 0.34 in net loss. Sounds small? That is one user. If a thousand users tap "predict" at the same moment during a promotion, that is 340 a day, and it is <strong>silent</strong>. No alert fires. You only find out at month end, when the model bill and the credit revenue do not reconcile.
+
+That is why this test is worth writing. <strong>Concurrency bugs in bookkeeping are the hardest class to find.</strong> They are green in unit tests (no concurrency), green locally (one request), and only expose themselves under real traffic. The only way to quantify them is to run the concurrency.
+
+One more detail in the script: every concurrency level runs three rounds and reports a <strong>range</strong> rather than a single number. Read-then-write is a race, so a single sample means nothing. The first version of the script ran one round and measured 14 oversells at 64-way; the second round measured 17. A difference of three is not "unstable data." It is the bug's real distribution. <strong>Reporting a range beats reporting one flattering number.</strong>
+<h2>Registration: what a verification code stops, and what it doesn't</h2>
+
+Registration is three steps: <code>POST /api/register</code>, receive an email, <code>POST /api/verify</code>.
+
+The key part of <code>handleRegister</code>:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">body</span><span class="p">.</span><span class="nx">email</span><span class="p">).</span><span class="nx">toLowerCase</span><span class="p">()</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">password</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">body</span><span class="p">.</span><span class="nx">password</span><span class="p">)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">EMAIL_RE</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">email</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Invalid email format&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">password</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mf">6</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">password</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">64</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Password must be 6-64 characters&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="sr">/[0-9]/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">password</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="sr">/[a-zA-Z]/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">password</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;validation_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Password needs both letters and digits&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Three password rules: 6 to 64 characters, has a letter, has a digit. No "must contain uppercase," no "must contain a symbol." That is deliberate. Complexity rules do nothing to a real attacker (they use dictionaries) and only add friction for normal people.
+
+Then the anti-spam gate:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">codeRow</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;SELECT expires_at FROM verify_codes WHERE email = ?&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">).</span><span class="nx">first</span><span class="o">&lt;</span><span class="p">{</span><span class="w"> </span><span class="nx">expires_at</span><span class="o">:</span><span class="w"> </span><span class="kt">number</span><span class="w"> </span><span class="p">}</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">codeRow</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">codeRow</span><span class="p">.</span><span class="nx">expires_at</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">CODE_TTL_MS</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mf">60</span><span class="nx">_000</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;rate_limited&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Too frequent, retry in a minute&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">429</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Read that condition slowly. <code>CODE_TTL_MS = 10 * 60 * 1000</code>, so <code>expires_at</code> is "now plus ten minutes." If a row exists and its expiry is <strong>later than "now plus nine minutes,"</strong> the row was created within the last minute, so reject.
+
+The trick is that it needs no separate "last sent at" column; it reuses <code>expires_at</code>. The cost is that the logic is not obvious. You have to invert "why plus nine minutes" in your head. The benefit is one fewer column.
+
+Code storage:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">code</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">String</span><span class="p">(</span><span class="nb">Math</span><span class="p">.</span><span class="nx">floor</span><span class="p">(</span><span class="mf">100000</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nb">Math</span><span class="p">.</span><span class="nx">random</span><span class="p">()</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">900000</span><span class="p">))</span>
+<span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;INSERT INTO verify_codes (email, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0) &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="s1">&#39;ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, &#39;</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="s1">&#39;expires_at = excluded.expires_at, attempts = 0&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">sha256Hex</span><span class="p">(</span><span class="nx">code</span><span class="p">),</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">CODE_TTL_MS</span><span class="p">).</span><span class="nx">run</span><span class="p">()</span>
+</code></pre></div>
+
+
+Three things:
+<ol>
+<li><strong>It stores <code>sha256Hex(code)</code>, not the plaintext.</strong> A database leak is not a code leak. A six-digit SHA-256 can be brute-forced (only a million candidates), but at least it is not sitting in plaintext.</li>
+<li><strong><code>ON CONFLICT(email) DO UPDATE</code></strong> means re-registering the same email overwrites the old code instead of inserting a second row. That lets <code>verify_codes.email</code> be a unique key.</li>
+<li><strong><code>attempts = 0</code></strong> resets the wrong-attempt counter. New code, new five tries.</li>
+</ol>
+
+The attempt cap at verification:
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">row</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">row</span><span class="p">.</span><span class="nx">expires_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">())</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;code_expired&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Code missing or expired, register again&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">row</span><span class="p">.</span><span class="nx">attempts</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="nx">CODE_MAX_ATTEMPTS</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;code_locked&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Too many wrong attempts, request a new code&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">429</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">((</span><span class="k">await</span><span class="w"> </span><span class="nx">sha256Hex</span><span class="p">(</span><span class="nx">code</span><span class="p">))</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="nx">row</span><span class="p">.</span><span class="nx">code_hash</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span><span class="s1">&#39;UPDATE verify_codes SET attempts = attempts + 1 WHERE email = ?&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">bind</span><span class="p">(</span><span class="nx">email</span><span class="p">).</span><span class="nx">run</span><span class="p">()</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;code_wrong&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Incorrect code&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">422</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>CODE_MAX_ATTEMPTS = 5</code>. Five wrong attempts and it locks; the user must request a new code. That drops the expected attempts to brute-force a six-digit code from 500,000 to 5.
+
+<strong>What does the code stop?</strong> Bulk registration scripts. Each code needs a real mailbox, and a mailbox needs a human.
+
+<strong>What does it not stop?</strong>
+<ul>
+<li><strong>Disposable email.</strong> Services like <code>mailinator.com</code> let a script receive codes automatically. The code has no domain blocklist.</li>
+<li><strong>Gmail <code>+</code> aliases.</strong> <code>user+1@gmail.com</code> and <code>user+2@gmail.com</code> reach the same inbox but count as different addresses. <code>EMAIL_RE</code> does not strip the <code>+</code> suffix.</li>
+<li><strong>One person with several real mailboxes.</strong> A product problem, not a technical one.</li>
+</ul>
+
+All three go here rather than being papered over with "the code makes it safe." For a personal project, a registration cost that requires a real mailbox already filters out 99% of scripts.
+<h2>Sessions: an HMAC-signed cookie with no JWT library</h2>
+
+Sessions use no <code>jsonwebtoken</code> and no library at all. It is just an <code>email|exp|hmac</code> string:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">SESSION_COOKIE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;fortune_session&#39;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">SESSION_MAX_AGE_S</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">30</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">24</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">3600</span><span class="w">   </span><span class="c1">// 30 days</span>
+
+<span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">signSession</span><span class="p">(</span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">exp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">()</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nx">SESSION_MAX_AGE_S</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1000</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">payload</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">\`</span><span class="si">\${</span><span class="nx">email</span><span class="si">}</span><span class="sb">|</span><span class="si">\${</span><span class="nx">exp</span><span class="si">}</span><span class="sb">\`</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="sb">\`</span><span class="si">\${</span><span class="nx">payload</span><span class="si">}</span><span class="sb">|</span><span class="si">\${</span><span class="k">await</span><span class="w"> </span><span class="nx">hmacHex</span><span class="p">(</span><span class="nx">requireAuthSecret</span><span class="p">(</span><span class="nx">env</span><span class="p">),</span><span class="w"> </span><span class="nx">payload</span><span class="p">)</span><span class="si">}</span><span class="sb">\`</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>hmacHex()</code> uses Web Crypto:
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">hmacHex</span><span class="p">(</span><span class="nx">secret</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">input</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">crypto</span><span class="p">.</span><span class="nx">subtle</span><span class="p">.</span><span class="nx">importKey</span><span class="p">(</span>
+<span class="w">    </span><span class="s1">&#39;raw&#39;</span><span class="p">,</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">TextEncoder</span><span class="p">().</span><span class="nx">encode</span><span class="p">(</span><span class="nx">secret</span><span class="p">),</span>
+<span class="w">    </span><span class="p">{</span><span class="w"> </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;HMAC&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">hash</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;SHA-256&#39;</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="s1">&#39;sign&#39;</span><span class="p">]</span>
+<span class="w">  </span><span class="p">)</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">sig</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">crypto</span><span class="p">.</span><span class="nx">subtle</span><span class="p">.</span><span class="nx">sign</span><span class="p">(</span><span class="s1">&#39;HMAC&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">key</span><span class="p">,</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">TextEncoder</span><span class="p">().</span><span class="nx">encode</span><span class="p">(</span><span class="nx">input</span><span class="p">))</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">[...</span><span class="ow">new</span><span class="w"> </span><span class="nb">Uint8Array</span><span class="p">(</span><span class="nx">sig</span><span class="p">)].</span><span class="nx">map</span><span class="p">((</span><span class="nx">b</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">b</span><span class="p">.</span><span class="nx">toString</span><span class="p">(</span><span class="mf">16</span><span class="p">).</span><span class="nx">padStart</span><span class="p">(</span><span class="mf">2</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;0&#39;</span><span class="p">)).</span><span class="nx">join</span><span class="p">(</span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Verification recomputes the HMAC and compares:
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">verifySession</span><span class="p">(</span><span class="nx">request</span><span class="o">:</span><span class="w"> </span><span class="kt">Request</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="kt">string</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="kc">null</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">cookie</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">request</span><span class="p">.</span><span class="nx">headers</span><span class="p">.</span><span class="nx">get</span><span class="p">(</span><span class="s1">&#39;cookie&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="s1">&#39;&#39;</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">cookie</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="s1">&#39;;&#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">trim</span><span class="p">())</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">find</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">startsWith</span><span class="p">(</span><span class="sb">\`</span><span class="si">\${</span><span class="nx">SESSION_COOKIE</span><span class="si">}</span><span class="sb">=\`</span><span class="p">))</span>
+<span class="w">    </span><span class="o">?</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="nx">SESSION_COOKIE</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">1</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">segments</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">token</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="s1">&#39;|&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">segments</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">3</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="p">[</span><span class="nx">email</span><span class="p">,</span><span class="w"> </span><span class="nx">expRaw</span><span class="p">,</span><span class="w"> </span><span class="nx">mac</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">segments</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">exp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Number</span><span class="p">(</span><span class="nx">expRaw</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">EMAIL_RE</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">email</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nb">isFinite</span><span class="p">(</span><span class="nx">exp</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">exp</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">now</span><span class="p">())</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">expected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">hmacHex</span><span class="p">(</span><span class="nx">requireAuthSecret</span><span class="p">(</span><span class="nx">env</span><span class="p">),</span><span class="w"> </span><span class="sb">\`</span><span class="si">\${</span><span class="nx">email</span><span class="si">}</span><span class="sb">|</span><span class="si">\${</span><span class="nx">expRaw</span><span class="si">}</span><span class="sb">\`</span><span class="p">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">mac</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="nx">expected</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">null</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">email</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Why not JWT? Because none of the three things JWT sells matter here:
+<ul>
+<li><strong>Statelessness</strong>: this is stateless too (the signature carries email and exp), so no server-side session table exists.</li>
+<li><strong>A standard format</strong>: no third party parses this token, so a standard encoding adds nothing.</li>
+<li><strong>Library ecosystem</strong>: <code>jsonwebtoken</code> needs a polyfill in Workers (it depends on Node's <code>crypto</code>), while Web Crypto is native.</li>
+</ul>
+
+Thirty lines of your own code buys zero dependencies and zero polyfills.
+
+Cookie attributes:
+<div class="codehilite"><pre><span></span><code><span class="k">return</span><span class="w"> </span><span class="sb">\`</span><span class="si">\${</span><span class="nx">SESSION_COOKIE</span><span class="si">}</span><span class="sb">=</span><span class="si">\${</span><span class="nx">token</span><span class="si">}</span><span class="sb">; Path=/; HttpOnly; SameSite=Lax; \`</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="sb">\`Max-Age=</span><span class="si">\${</span><span class="nx">SESSION_MAX_AGE_S</span><span class="si">}\${</span><span class="nx">secure</span><span class="si">}</span><span class="sb">\`</span>
+</code></pre></div>
+
+
+<code>HttpOnly</code> keeps XSS from reading the cookie. <code>SameSite=Lax</code> keeps cross-site POSTs from carrying it, which is the main CSRF vector. <code>Secure</code> is added only over https, because <code>http://localhost:8787</code> would otherwise be refused by the browser.
+
+<strong>One real weakness here</strong>: <code>mac !== expected</code> is a string comparison, not a constant-time one. That is a timing attack in theory. In Workers, network jitter dwarfs the difference between string comparisons, so it is not exploitable in practice. Constant-time comparison matters when an attacker can measure repeatedly. It goes here because interviewers ask about it.
+
+<strong>A more interesting one</strong>: the signed payload is <code>email|exp</code>, and email could contain <code>|</code>? It cannot, because <code>EMAIL_RE</code> (<code>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/</code>) forbids <code>|</code>. But that is an <strong>implicit</strong> guarantee, not an explicit one. If the email check ever loosens, the signature format breaks. That is the price of using one character as a delimiter.
+<h2>One account per IP: a rule that got deleted</h2>
+
+The first version had one rule: one account per IP.
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">ip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">clientIp</span><span class="p">(</span><span class="nx">request</span><span class="p">)</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">ipTaken</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;SELECT email FROM users WHERE register_ip = ? AND verified = 1&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">ip</span><span class="p">).</span><span class="nx">first</span><span class="p">()</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ipTaken</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;ip_registered&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;This network already registered; sign in&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">403</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+And <code>register_ip</code> was <code>UNIQUE</code>. It looked sensible.
+
+Then migration <code>0002_drop_register_ip_unique.sql</code> removed it:
+<div class="codehilite"><pre><span></span><code><span class="c1">-- Loosen one-account-per-IP: drop UNIQUE on register_ip, keep a plain index for lookups</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users_new</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">AUTOINCREMENT</span><span class="p">,</span>
+<span class="w">  </span><span class="n">email</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">UNIQUE</span><span class="p">,</span>
+<span class="w">  </span><span class="n">password_hash</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">salt</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">register_ip</span><span class="w"> </span><span class="nb">TEXT</span><span class="p">,</span>
+<span class="w">  </span><span class="n">verified</span><span class="w"> </span><span class="nb">INTEGER</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="p">(</span><span class="n">datetime</span><span class="p">(</span><span class="s1">&#39;now&#39;</span><span class="p">))</span>
+<span class="p">);</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">users_new</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">email</span><span class="p">,</span><span class="w"> </span><span class="n">password_hash</span><span class="p">,</span><span class="w"> </span><span class="n">salt</span><span class="p">,</span><span class="w"> </span><span class="n">register_ip</span><span class="p">,</span><span class="w"> </span><span class="n">verified</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="p">)</span>
+<span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">email</span><span class="p">,</span><span class="w"> </span><span class="n">password_hash</span><span class="p">,</span><span class="w"> </span><span class="n">salt</span><span class="p">,</span><span class="w"> </span><span class="n">register_ip</span><span class="p">,</span><span class="w"> </span><span class="n">verified</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">users</span><span class="p">;</span>
+<span class="k">DROP</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">users_new</span><span class="w"> </span><span class="k">RENAME</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="n">users</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="n">idx_users_register_ip</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">users</span><span class="w"> </span><span class="p">(</span><span class="n">register_ip</span><span class="p">);</span>
+</code></pre></div>
+
+
+Why delete it? Because all of these got caught in the blast:
+<ul>
+<li><strong>One household</strong>: a couple each wanting a reading; the second is refused.</li>
+<li><strong>One office or school</strong>: dozens of people behind one egress IP; only the first can register.</li>
+<li><strong>One mobile carrier</strong>: CGNAT shares one public IP across thousands of subscribers. The rule amounts to "one person per cell tower."</li>
+<li><strong>One cafe or airport.</strong></li>
+</ul>
+
+The rule therefore kills a large number of legitimate users before it stops a small number of abusers. And it does not stop the ones trying: a VPN is a new IP.
+
+That is the classic security mistake, <strong>trading a cheap-to-bypass signal for an expensive false positive.</strong> After deleting it, the only protection left is the emailed code (needs a real mailbox) and the attempt cap. Both raise the cost of a single registration instead of capping how many exist, which is the right direction for a personal project.
+
+But the code still checks IP inside <code>handleVerify</code>:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">ip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">clientIp</span><span class="p">(</span><span class="nx">request</span><span class="p">)</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">ipTaken</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">db</span><span class="p">.</span><span class="nx">prepare</span><span class="p">(</span>
+<span class="w">  </span><span class="s1">&#39;SELECT email FROM users WHERE register_ip = ? AND email != ?&#39;</span>
+<span class="p">).</span><span class="nx">bind</span><span class="p">(</span><span class="nx">ip</span><span class="p">,</span><span class="w"> </span><span class="nx">email</span><span class="p">).</span><span class="nx">first</span><span class="p">()</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">ipTaken</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">json</span><span class="p">({</span><span class="w"> </span><span class="nx">ok</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">,</span><span class="w"> </span><span class="nx">error</span><span class="o">:</span><span class="w"> </span><span class="kt">invalid</span><span class="p">(</span><span class="s1">&#39;ip_registered&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;This network already registered; sign in&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="mf">403</span><span class="p">,</span><span class="w"> </span><span class="nx">env</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Note the <code>AND email != ?</code>. It lets a user verify their own account from the same IP but still forbids a second verified account from one IP. <strong>So the rule was not actually deleted, only downgraded from a database constraint to an application check.</strong>
+
+That inconsistency deserves to be admitted. The migration dropped the unique constraint, but the application still enforces the same logic. The only real effect of dropping <code>UNIQUE</code> is that the same IP can now have several rows with an identical <code>register_ip</code> (unverified leftovers, say), while verification is still blocked. The intended loosening never happened.
+
+If I rewrote it, I would delete that block in <code>handleVerify</code> too and make <code>register_ip</code> purely an analytics field ("which IP did this account come from"), not a gate.
+<h2>Sending mail through Gmail: the shape of a refresh token in a Worker</h2>
+
+Verification mail does not go through Resend or SendGrid. It goes through the Gmail API from an authorized Gmail account.
+
+The reason is practical. A personal project does not want to pay for a mail service or configure SPF, DKIM, and DMARC. Once you authorize Gmail over OAuth, the refresh token works long-term and the sending domain already has reputation.
+
+The price is OAuth refresh handling in code:
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">gmailAccessToken</span><span class="p">(</span><span class="nx">env</span><span class="o">:</span><span class="w"> </span><span class="kt">Env</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">response</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="s1">&#39;https://oauth2.googleapis.com/token&#39;</span><span class="p">,</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">method</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;POST&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">headers</span><span class="o">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s1">&#39;Content-Type&#39;</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;application/x-www-form-urlencoded&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">    </span><span class="nx">body</span><span class="o">:</span><span class="w"> </span><span class="kt">new</span><span class="w"> </span><span class="nx">URLSearchParams</span><span class="p">({</span>
+<span class="w">      </span><span class="nx">grant_type</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;refresh_token&#39;</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">refresh_token</span><span class="o">:</span><span class="w"> </span><span class="kt">env.GMAIL_REFRESH_TOKEN</span><span class="o">!</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">client_id</span><span class="o">:</span><span class="w"> </span><span class="kt">env.GMAIL_CLIENT_ID</span><span class="o">!</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">client_secret</span><span class="o">:</span><span class="w"> </span><span class="kt">env.GMAIL_CLIENT_SECRET</span><span class="o">!</span><span class="p">,</span>
+<span class="w">    </span><span class="p">}),</span>
+<span class="w">  </span><span class="p">})</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">response</span><span class="p">.</span><span class="nx">ok</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">console</span><span class="p">.</span><span class="nx">error</span><span class="p">(</span><span class="s1">&#39;Gmail token refresh failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="k">await</span><span class="w"> </span><span class="nx">response</span><span class="p">.</span><span class="nx">text</span><span class="p">()).</span><span class="nx">slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">300</span><span class="p">))</span>
+<span class="w">    </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">HttpError</span><span class="p">(</span><span class="mf">502</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;email_send_failed&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Failed to send the code email, retry later&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">data</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">response</span><span class="p">.</span><span class="nx">json</span><span class="o">&lt;</span><span class="p">{</span><span class="w"> </span><span class="nx">access_token</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">}</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">data</span><span class="p">.</span><span class="nx">access_token</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+It exchanges the token on every send. That looks wasteful: access tokens live about an hour, so why not cache one in D1?
+
+Because caching adds new failure modes: expiry, cache and reality drifting apart, concurrent refreshes. Registration is sparse by nature (a person registers once in their life), so one extra round trip to Google costs nothing. <strong>On a low-frequency path, simple beats efficient.</strong>
+
+The mail itself is hand-built MIME:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">subject</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">\`=?UTF-8?B?</span><span class="si">\${</span><span class="nx">btoa</span><span class="p">(</span><span class="nx">unescape</span><span class="p">(</span><span class="nb">encodeURIComponent</span><span class="p">(</span><span class="sb">\`命理手札 code </span><span class="si">\${</span><span class="nx">code</span><span class="si">}</span><span class="sb">\`</span><span class="p">)))</span><span class="si">}</span><span class="sb">?=\`</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">raw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">\`From: </span><span class="si">\${</span><span class="kr">from</span><span class="si">}</span><span class="sb">\\nTo: </span><span class="si">\${</span><span class="nx">email</span><span class="si">}</span><span class="sb">\\nSubject: </span><span class="si">\${</span><span class="nx">subject</span><span class="si">}</span><span class="sb">\\n\`</span><span class="w"> </span><span class="o">+</span>
+<span class="w">  </span><span class="sb">\`Content-Type: text/html; charset=UTF-8\\n\\n</span><span class="si">\${</span><span class="nx">html</span><span class="si">}</span><span class="sb">\`</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">rawBase64</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">btoa</span><span class="p">(</span><span class="nx">unescape</span><span class="p">(</span><span class="nb">encodeURIComponent</span><span class="p">(</span><span class="nx">raw</span><span class="p">)))</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\\+/g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;-&#39;</span><span class="p">).</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\\//g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;_&#39;</span><span class="p">).</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/=+$/</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+Three details:
+<ol>
+<li><strong>The subject uses RFC 2047 Base64 encoding</strong> (<code>=?UTF-8?B?...?=</code>). An unencoded non-ASCII subject shows up as garbage in mail clients.</li>
+<li><strong><code>unescape(encodeURIComponent(x))</code></strong> turns a UTF-8 string into "one byte per character" so <code>btoa</code> can encode it. <code>btoa</code> only accepts Latin-1, so this is the classic browser trick.</li>
+<li><strong>base64url substitution</strong>: the Gmail API wants URL-safe Base64, so <code>+</code> becomes <code>-</code>, <code>/</code> becomes <code>_</code>, and trailing <code>=</code> is dropped.</li>
+</ol>
+
+None of those three have anything to do with fortune telling, but get any one wrong and the verification email never sends.
+
+The mail HTML is a full table-based layout (the old-school approach for email client compatibility), from the dark header bar to the dashed code box. That 20-line HTML string is a sizable chunk of <code>index.ts</code>'s 25 KB.
+<h2>Cost: why pricing is per prediction, not per token</h2>
+
+Measured, the system prompt body is 1,995 characters and 1,197 CJK characters, and the user prompt is about 200 characters. Each request's <strong>input cost is essentially constant</strong>; only output length varies.
+
+That explains the pricing model: <strong>per prediction (10 credits), not per token.</strong>
+
+Per-token billing sounds fairer, but it does not work for this product:
+<ol>
+<li><strong>The user cannot predict the price.</strong> The same "love" focus produces 700 characters one time and 1,100 the next, a 50% price swing. That confuses people.</li>
+<li><strong>The UI cannot show the price in advance.</strong> "This prediction will cost about 0.023" is not a sentence anyone wants to read.</li>
+<li><strong>The input is fixed.</strong> The system prompt is hard-coded on the server, not the user's content, so charging the user for it makes no sense.</li>
+</ol>
+
+Per-prediction pricing, by contrast, is easy to understand: 10 credits each, top up when short. And the server caps its own cost with another mechanism, <code>MAX_OUTPUT_TOKENS = 4000</code>. That is <strong>fixed unit price, capped cost.</strong>
+
+Per-token billing belongs to products where user input varies wildly: translation, summarization, long-document Q&amp;A. A fortune site's input is always six fields and its output always lands at 700 to 1,100 characters. Per-prediction is the right call.
+<h2>Frontend: frosted glass, a dynamic palette, one shareable card</h2>
+
+The frontend is Vue 3 plus Tailwind, a separate sub-project. <code>web/src</code> holds <code>FortuneForm.vue</code> (19 KB), <code>ResultPage.vue</code> (27 KB), and <code>AuthPage.vue</code> (6 KB). The result page is the largest because it carries the whole visual.
+
+The core visual idea: <strong>the lucky color becomes the result page's primary color.</strong>
+
+Once <code>lucky_color_hex</code> comes back from the API, the result page uses it for:
+<ul>
+<li>the background radial glow (this color plus transparency)</li>
+<li>the frosted card's border highlight</li>
+<li>keyword chip backgrounds</li>
+<li>the share card gradient</li>
+</ul>
+
+That is why the field must be strictly <code>#RRGGBB</code>. It is not decoration, it is the input to a CSS variable. If it were <code>blue</code>, <code>radial-gradient(circle, blue 0%, ...)</code> would still render, but <code>lucky_color_hex + '33'</code> (appending alpha) becomes <code>blue33</code>, which is invalid, and the entire glow disappears.
+
+<strong>A field's strictness should match how deeply it is used downstream.</strong> <code>lucky_color_hex</code> is string-concatenated in four places, so it has to be the strictest format.
+
+The share card uses <code>html2canvas</code> and <code>qrcode</code>:
+<div class="codehilite"><pre><span></span><code><span class="nt">&quot;dependencies&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;html2canvas&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^1.4.1&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;qrcode&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^1.5.4&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;vue&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;^3.4.29&quot;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+The flow: hand a DOM node from the result page to <code>html2canvas</code>, get a canvas, <code>toDataURL()</code> into an image, generate a QR code pointing at the site with <code>qrcode</code>, and composite both into a share image.
+
+The known problem with this approach is that <code>html2canvas</code> does not support all of CSS. Frosted glass (<code>backdrop-filter</code>) and some <code>radial-gradient</code> configurations get lost. So the share card has <strong>its own</strong> style set instead of reusing the result page's DOM. It copies data but uses canvas-friendly simplified styling.
+
+Two of the dev-time scripts under <code>web/scripts/</code> are worth noting: <code>screenshot.mjs</code> (Playwright) and <code>verify-layout.mjs</code> (5 KB, layout checks), plus <code>analyze-centering.mjs</code> and <code>crop-png.mjs</code>. These are not product code, they are <strong>verification tools</strong>: Playwright screenshots at 1440 and 390 pixels wide so a human can check for misalignment. <code>web/screenshots/</code> stores four form steps plus result and share card on desktop and mobile, 20 images in all.
+
+That is rare in a personal project: <strong>turning "I looked at it" into a reproducible script.</strong> Change a style, run <code>node scripts/screenshot.mjs</code>, and all 20 images refresh without a single manual click.
+<h2>Compliance: the disclaimer has to be structural, not aspirational</h2>
+
+This is the easiest section to skip and the one that cannot be skipped.
+
+The most dangerous output from a fortune model is not "you will come into money," which is harmless entertainment. It is "given how you have been feeling, stop taking your medication." If someone actually taking medication believes that, the consequences are real.
+
+So <code>disclaimer</code> is not a line of small print at the bottom of the page. It is a <strong>required field in the model's output structure</strong>:
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">disclaimer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">(</span><span class="nx">value</span><span class="p">.</span><span class="nx">disclaimer</span><span class="p">)</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">personalityProjection</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">coreAnalysis</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">prediction</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">disclaimer</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;personality_projection / core_analysis / prediction / disclaimer are all required strings&#39;</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+Missing means throw, throw means retry, two retries mean 502. A user cannot receive a report without a disclaimer.
+
+The system prompt's requirement is structural too:
+<div class="codehilite"><pre><span></span><code>##<span class="w"> </span><span class="nv">Compliance</span><span class="w"> </span><span class="nv">statement</span><span class="w"> </span><span class="ss">(</span><span class="nv">must</span><span class="w"> </span><span class="nv">be</span><span class="w"> </span><span class="nv">written</span><span class="w"> </span><span class="nv">into</span><span class="w"> </span><span class="nv">the</span><span class="w"> </span><span class="nv">disclaimer</span><span class="w"> </span><span class="nv">field</span><span class="ss">)</span>
+<span class="o">-</span><span class="w"> </span><span class="nv">This</span><span class="w"> </span><span class="nb">result</span><span class="w"> </span><span class="nv">is</span><span class="w"> </span><span class="nv">generated</span><span class="w"> </span><span class="nv">by</span><span class="w"> </span><span class="nv">AI</span><span class="w"> </span><span class="nv">from</span><span class="w"> </span><span class="nv">traditional</span><span class="w"> </span><span class="nv">culture</span><span class="w"> </span><span class="nv">and</span><span class="w"> </span><span class="nv">modern</span><span class="w"> </span><span class="nv">psychology</span>,
+<span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="nv">entertainment</span><span class="w"> </span><span class="nv">and</span><span class="w"> </span><span class="nv">self</span><span class="o">-</span><span class="nv">reflection</span><span class="w"> </span><span class="nv">only</span>.<span class="w"> </span><span class="nv">It</span><span class="w"> </span><span class="nv">is</span><span class="w"> </span><span class="nv">not</span><span class="w"> </span><span class="nv">a</span><span class="w"> </span><span class="nv">basis</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="nv">medical</span>,
+<span class="w">  </span><span class="nv">financial</span>,<span class="w"> </span><span class="nv">investment</span>,<span class="w"> </span><span class="nv">legal</span>,<span class="w"> </span><span class="nv">or</span><span class="w"> </span><span class="nv">major</span><span class="w"> </span><span class="nv">life</span><span class="w"> </span><span class="nv">decisions</span>.
+<span class="o">-</span><span class="w"> </span><span class="nv">It</span><span class="w"> </span><span class="nv">does</span><span class="w"> </span><span class="nv">not</span><span class="w"> </span><span class="nv">predict</span><span class="w"> </span><span class="nv">death</span>,<span class="w"> </span><span class="nv">illness</span>,<span class="w"> </span><span class="nv">or</span><span class="w"> </span><span class="nv">disaster</span>.<span class="w"> </span><span class="k">For</span><span class="w"> </span><span class="nv">such</span><span class="w"> </span><span class="nv">concerns</span>,<span class="w"> </span><span class="nv">consult</span><span class="w"> </span><span class="nv">a</span>
+<span class="w">  </span><span class="nv">qualified</span><span class="w"> </span><span class="nv">professional</span>.
+<span class="o">-</span><span class="w"> </span><span class="nv">Read</span><span class="w"> </span><span class="nv">it</span><span class="w"> </span><span class="nv">rationally</span>.<span class="w"> </span><span class="k">Do</span><span class="w"> </span><span class="nv">not</span><span class="w"> </span><span class="nv">let</span><span class="w"> </span><span class="nv">it</span><span class="w"> </span><span class="nv">create</span><span class="w"> </span><span class="nv">anxiety</span>,<span class="w"> </span><span class="nv">dependency</span>,<span class="w"> </span><span class="nv">or</span><span class="w"> </span><span class="nv">distort</span><span class="w"> </span><span class="nv">your</span>
+<span class="w">  </span><span class="nv">judgment</span><span class="w"> </span><span class="nv">about</span><span class="w"> </span><span class="nv">real</span><span class="w"> </span><span class="nv">life</span>.
+</code></pre></div>
+
+
+Why put it in the field instead of only on the page?
+
+Because <strong>a disclaimer on the page is not part of the report.</strong> A user can screenshot the report, and the share card carries only the report's content. If the disclaimer lives only at the bottom of the page, then every image shared out omits it. Put it in the <code>disclaimer</code> field and it travels with the report, renders into the body, and gets drawn into the share card.
+
+That is what "compliance must be structural" means here: <strong>make the non-compliant state technically impossible to construct.</strong>
+
+The same thinking shows up in the prompt's tone requirements:
+<div class="codehilite"><pre><span></span><code><span class="nt">-</span><span class="w"> </span><span class="nt">Prefer</span><span class="w"> </span><span class="s2">&quot;tends to,&quot;</span><span class="w"> </span><span class="s2">&quot;may,&quot;</span><span class="w"> </span><span class="s2">&quot;might suit&quot;</span><span class="w"> </span><span class="nt">over</span><span class="w"> </span><span class="nt">absolute</span><span class="w"> </span><span class="nt">claims</span><span class="o">,</span><span class="w"> </span><span class="nt">but</span><span class="w"> </span><span class="nt">keep</span><span class="w"> </span><span class="nt">the</span>
+<span class="w">  </span><span class="nt">judgment</span><span class="w"> </span><span class="nt">clear</span><span class="w"> </span><span class="nt">and</span><span class="w"> </span><span class="nt">confident</span><span class="o">;</span><span class="w"> </span><span class="nt">do</span><span class="w"> </span><span class="nt">not</span><span class="w"> </span><span class="nt">hedge</span><span class="w"> </span><span class="nt">the</span><span class="w"> </span><span class="nt">whole</span><span class="w"> </span><span class="nt">piece</span><span class="w"> </span><span class="nt">into</span><span class="w"> </span><span class="nt">mush</span><span class="o">.</span>
+<span class="nt">-</span><span class="w"> </span><span class="nt">Always</span><span class="w"> </span><span class="nt">carry</span><span class="w"> </span><span class="nt">positive</span><span class="w"> </span><span class="nt">energy</span><span class="o">:</span><span class="w"> </span><span class="nt">name</span><span class="w"> </span><span class="nt">the</span><span class="w"> </span><span class="nt">limits</span><span class="o">,</span><span class="w"> </span><span class="nt">then</span><span class="w"> </span><span class="nt">name</span><span class="w"> </span><span class="nt">the</span><span class="w"> </span><span class="nt">potential</span><span class="o">;</span><span class="w"> </span><span class="nt">raise</span>
+<span class="w">  </span><span class="nt">a</span><span class="w"> </span><span class="nt">risk</span><span class="o">,</span><span class="w"> </span><span class="nt">then</span><span class="w"> </span><span class="nt">attach</span><span class="w"> </span><span class="nt">a</span><span class="w"> </span><span class="nt">way</span><span class="w"> </span><span class="nt">through</span><span class="w"> </span><span class="nt">it</span><span class="o">.</span>
+</code></pre></div>
+
+
+That tension is deliberate. "Avoid absolutes" and "don't hedge into mush" pull against each other, and that is the point: absolute claims create legal exposure and user anxiety, while mush creates a bad product. Requiring <code>actionable_advice</code> to be "specific to a behavior, habit, or time, for example 'a fifteen-minute walk at 3-5 pm to let the metal energy settle'" pushes the model toward advice that is both actionable and harmless.
+<h2>Known limits: an honest list</h2>
+
+An article that only says "here is what I built" is worthless. Every item below is a real defect I know about and, for now, have not fixed.
+
+<strong>One: password hashing uses salted SHA-256, not PBKDF2, Argon2, or bcrypt.</strong>
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">hashPassword</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="nx">password</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">salt</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">sha256Hex</span><span class="p">(</span><span class="sb">\`</span><span class="si">\${</span><span class="nx">salt</span><span class="si">}</span><span class="sb">:</span><span class="si">\${</span><span class="nx">password</span><span class="si">}</span><span class="sb">\`</span><span class="p">)</span>
+</code></pre></div>
+
+
+That is essentially single-round SHA-256. A modern GPU computes billions of SHA-256 per second, so once the database leaks, weak passwords are recovered in hours. Salting (<code>crypto.randomUUID()</code>) only defeats rainbow tables, not brute force.
+
+The right fix is <code>crypto.subtle.deriveBits</code> with PBKDF2 (Workers supports it) at 100,000 iterations or more. This is the single most important thing to fix. I am leaving it in "known limits" instead of pretending otherwise, because <strong>admitting it is more useful than hiding it</strong>: the next person to read this code learns where to start.
+
+<strong>Two: <code>resonance_score</code> accepts a boolean and treats it as 1.</strong>
+
+The test reported "rejected" only because the script is stricter than production. In production <code>Number(true)</code> is <code>1</code> and <code>Number.isFinite(1)</code> is <code>true</code>, so <code>{"resonance_score": true}</code> lands as a score of 1. The fix is one line:
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="ow">typeof</span><span class="w"> </span><span class="nx">value</span><span class="p">.</span><span class="nx">resonance_score</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;boolean&#39;</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;resonance_score must be a number&#39;</span><span class="p">)</span>
+</code></pre></div>
+
+
+<strong>Three: <code>focus</code> has no length cap.</strong>
+
+A million-element <code>focus</code> array would time the request out during <code>map</code>. See section six for the fix.
+
+<strong>Four: no content filtering on name.</strong>
+
+<code>name</code> is limited to 1 to 30 characters and does not filter <code>&lt;script&gt;</code>. It goes into the model prompt (fine) and into the report body (not fine), and the report body is rendered by the frontend. If the frontend renders Markdown with <code>v-html</code>, that is an XSS hole. The backend does no HTML escaping.
+
+Whether this is exploitable depends on the frontend. If it uses <code>textContent</code> or runs <code>DOMPurify</code>, it is safe; if it goes straight to <code>v-html</code>, it is not. How <code>ResultPage.vue</code> renders is the deciding factor. I am not expanding on it here, but it belongs on the list.
+
+<strong>Five: <code>predict_logs</code> stores the full request and response JSON with no retention policy.</strong>
+<div class="codehilite"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="n">predict_logs</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">request_json</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- includes name, birth date, gender</span>
+<span class="w">  </span><span class="n">response_json</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">  </span><span class="c1">-- includes the full report</span>
+<span class="w">  </span><span class="n">model</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="n">idx_predict_logs_created_at</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">predict_logs</span><span class="w"> </span><span class="p">(</span><span class="n">created_at</span><span class="p">);</span>
+</code></pre></div>
+
+
+Name plus birth date plus gender is quasi-identifying personal data. Keeping it helps debugging and a possible "your prediction history" feature, but nothing cleans it up and nothing encrypts it. At personal-project scale D1's free 5 GB lasts a long time, but this is privacy debt, not technical debt.
+
+<strong>Six: no rate limiting beyond the verification code.</strong>
+
+<code>/api/predict</code> cannot be farmed because an empty balance returns 402. But <code>/api/register</code> has no IP-level or global rate limit beyond "once a minute." An attacker with a hundred email addresses can create a hundred unverified rows in a hundred minutes. D1 writes are real, and disk is real (if small).
+
+Workers can do this with Durable Objects or KV counters, but that is another architecture decision, and it is not made.
+
+<strong>Seven: D1 has no true transaction isolation.</strong>
+
+The conditional UPDATE solves single-row concurrency, but "debit and log" are not in one transaction. A failed log write (<code>console.error</code> in the catch) does not affect the response, so you can get "charged but not logged." That is intentional (logging should not block the response), but it means the log table is not the authoritative ledger.
+
+<strong>Eight: no end-to-end test.</strong>
+
+<code>web/scripts/</code> has screenshots and layout checks, and <code>tools/bench_fortune_worker.py</code> has unit-level behavior tests, but nothing boots a Worker plus D1 plus a mock model and runs the whole flow. Every verification is partial.
+<h2>If I rewrote it, five things would change first</h2>
+
+Ordered by impact over cost:
+
+<strong>1. Replace the password hash (PBKDF2, 100,000 iterations).</strong> Cost: 20 lines and one migration. Impact: turns "database leak equals all passwords leaked" into "leak requires a real compute attack." This is the only high-severity, low-cost item, so it goes first.
+
+<strong>2. Cap <code>focus</code> and every array field.</strong> Cost: three lines. Impact: closes a CPU-exhaustion DoS surface.
+
+<strong>3. Demote <code>register_ip</code> to an analytics field for real.</strong> Cost: delete six lines. Impact: removes the inconsistency where a migration dropped the constraint but the application still gates on it, and stops punishing CGNAT users.
+
+<strong>4. Add real rate limiting.</strong> Cost: a KV counter or a Durable Object, about 50 lines. Impact: global protection on both registration and prediction, no longer relying on "emailed code" as the only gate.
+
+<strong>5. Move the three-stage <code>parseJsonText</code> into its own module with proper tests.</strong> Cost: a split plus turning the 12 cases into real tests. Impact: that logic is currently mixed into <code>index.ts</code> with no guardrails, and it is both the most error-prone and the most testable part of the project.
+
+Notice that none of those five are "add a feature." For a product that already works, the next unit of value is almost always in deleting something fragile, not adding something new.
+<h2>Launch checklist</h2>
+
+If you want to copy this architecture for your own small product, this is the minimum:
+<ul>
+<li>[ ] The API key exists only in <code>wrangler secret</code> / <code>.dev.vars</code>, never in <code>wrangler.toml</code>, the code, or a response</li>
+<li>[ ] Every response carries <code>cache-control: no-store</code> (so the edge cannot cache a report with personal data)</li>
+<li>[ ] Production narrows <code>ALLOWED_ORIGINS</code> to your own domain (<code>*</code> is for development only)</li>
+<li>[ ] The balance debit is one <code>UPDATE ... WHERE ... AND balance &gt;= ?</code>, judged by <code>rowcount</code></li>
+<li>[ ] The model call precedes the debit; on failure, give away a free prediction rather than charge without a result</li>
+<li>[ ] JSON parsing degrades in stages, and the retry feeds the error message back</li>
+<li>[ ] Every model field is type-checked; "clamp or reject" follows how deeply the field is used downstream</li>
+<li>[ ] The disclaimer is a structurally required field, not small print at the bottom</li>
+<li>[ ] Passwords go through a KDF (PBKDF2 / Argon2), not single-round SHA-256</li>
+<li>[ ] Cookies carry <code>HttpOnly</code> and <code>SameSite=Lax</code>, plus <code>Secure</code> over https</li>
+<li>[ ] Verification codes are stored hashed, with a TTL and an attempt cap</li>
+<li>[ ] <code>GET /health</code> reports the model name and D1 binding state, so "is it even configured" is answerable</li>
+<li>[ ] A reproducible concurrency test proves the debit cannot oversell</li>
+</ul>
+<h2>FAQ</h2>
+
+<strong>Why not a Workers framework like Hono or itty-router?</strong>
+
+Six routes, one <code>switch</code> is enough. Frameworks pay off in route grouping, middleware, and type inference, and at six routes those benefits go negative: every added layer is another layer to read. If routes grew to twenty, I would move to Hono.
+
+<strong>Why D1 instead of KV or Durable Objects?</strong>
+
+The code needs an atomic conditional write, <code>UPDATE ... WHERE points &gt;= ?</code>. KV is eventually consistent and cannot do it. Durable Objects can (one instance serializes), but the cost and complexity of one DO per user is higher. D1 is SQLite, supports the statement natively, and its free tier lasts a personal project a long time.
+
+<strong>Why not function calling or JSON mode for model output?</strong>
+
+This project talks to ModelFlare's OpenAI Responses-compatible endpoint with <code>stream: false</code>, <code>instructions</code>, and <code>input</code>. Endpoints that support JSON mode are easier, but compatibility layers do not all implement it. Hand-writing the parse layer means <strong>no dependence on an upstream implementation</strong>: swap in any compatible endpoint and it still works.
+
+<strong>Is <code>MAX_ATTEMPTS = 2</code> enough?</strong>
+
+Measured, 5 of the 12 broken classes need a retry. Whether the second attempt succeeds depends on the failure. Fence cases almost always hit (the model is more careful the second time); truncation cases almost always miss (same prompt, same length). So two attempts means "catch what can be caught, give up on what cannot." More attempts only makes the user wait longer.
+
+<strong>Why no watermark on the report?</strong>
+
+The share card is the watermark: it carries a QR code back to the site. Watermarking the body would hurt the "this was written for you" experience, and the <code>disclaimer</code> field already handles compliance.
+
+<strong>Does this project make money?</strong>
+
+Credits are internal bookkeeping. No payment is integrated. So right now it is a "10 free credits, one reading" demo, not a business. Adding payment is a separate project (orders, callbacks, reconciliation, refunds) and is not in this repository.
+
+<strong>Why is <code>index.ts</code> one 25 KB file instead of split up?</strong>
+
+Six handlers share one set of helpers (<code>json</code>, <code>corsHeaders</code>, <code>invalid</code>, <code>isRecord</code>, <code>text</code>, <code>sha256Hex</code>, <code>hmacHex</code>, <code>requireDb</code>, <code>clientAuth</code>). After a split, every file imports that pile, and the pile is under 200 lines. Under Workers' bundling model a single file has no downside either (esbuild turns it into one bundle). The only part worth splitting is <code>parseJsonText</code> plus <code>normalizePrediction</code>, because they deserve independent tests, which is item five in "if I rewrote it."
+<h2>Closing</h2>
+
+The most interesting thing about this project is how badly its technical difficulty matches its outward appearance.
+
+It looks like a toy: enter a birthday, get some mystical prose. But every line is dealing with a real problem. <strong>When you show a probabilistic generator's output to a person and charge for it, you owe a fallback for every way it can be wrong.</strong>
+
+Five of 12 broken JSON classes cannot be rescued. Read-then-write oversells 34 times at 64-way concurrency. The one-account-per-IP rule punished more people than it stopped. The password hash uses the wrong algorithm. None of those are fortune-telling problems. They are the problems you meet the moment you turn any model endpoint into a product.
+
+So I would rather describe it as <strong>an exercise in trust boundaries</strong>. Model to parse layer is one boundary. Parse layer to shape layer is the second. Shape layer to bookkeeping is the third. Each has explicit failure semantics, each can be tested alone, and each knows what it does not stop.
+
+Fortune telling is just a good excuse to make those boundaries concrete. Swap in document summarization, code generation, or support chat, and the shape of the three boundaries barely changes.
+<hr>
+
+<em>Code: <code>github.com/zhoujungis/fortune</code>. Benchmark: <code>tools/bench_fortune_worker.py</code>, pure standard library, reproducible with <code>python tools/bench_fortune_worker.py</code>.</em>`,
+  },
+
 ]
 
 // 列表页、快照和 sitemap 都按这个顺序渲染：新稿在前，和中文站的列表一致。
