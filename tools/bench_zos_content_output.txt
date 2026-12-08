@@ -1,0 +1,48 @@
+projects=30
+
+# field presence across 30 projects
+  name           30/30  required
+  series         30/30  required
+  category       30/30  required
+  status         30/30  required
+  tagline        30/30  required
+  description    30/30  required
+  featured       30/30  required
+  displayOrder   30/30  required
+  repository     30/30  required
+  technologies   30/30  required
+  features       30/30  required
+  architecture   30/30  required
+  accent         30/30  required
+  keywords       30/30  required
+  logo            8/30  optional
+  cover          12/30  optional
+  websiteUrl      7/30  optional
+  downloadUrl     0/30  optional
+
+# series distribution (enum: 6 values)
+  Nano     8
+  Craft    6
+  Z        5
+  Cloud    5
+  Play     4
+  Halo     2
+
+# status distribution (enum: 5 values)
+  released       17
+  active         13
+
+# featured / displayOrder
+  featured=true: 8
+  displayOrder range 10..300, duplicates=0
+
+# accent values: 30 present, 0 violate /^#[0-9a-fA-F]{6}$/
+  distinct accents: 28
+
+# repository whitelist: 30/30 accepted, 0 dropped
+  unique repos: 30 (dedupe saved 0 duplicate request(s))
+
+# i18n overlay keys: zh=30 en=30 (projects=30)
+  projects missing from zh overlay: 0
+  projects missing from en overlay: 0
+  en is a superset of zh: true

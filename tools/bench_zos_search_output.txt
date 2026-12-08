@@ -1,0 +1,47 @@
+docs=52 projects=30 tools=5 releases=9
+
+# CJK bigram expansion
+桌面浏览器 (5 chars) -> 5 tokens: 桌面浏览器 桌面 面浏 浏览 览器
+知识库 (3 chars) -> 3 tokens: 知识库 知识 识库
+音乐 (2 chars) -> 1 tokens: 音乐
+块状世界 (4 chars) -> 4 tokens: 块状世界 块状 状世 世界
+看板娘 (3 chars) -> 3 tokens: 看板娘 看板 板娘
+
+# identifier splitting
+NanoBrowser -> ["nanobrowser","nano","browser"]
+block_world_3d -> ["block_world_3d","block","world","3d"]
+WebView2 -> ["webview2","web","view2"]
+Cloudflare Workers -> ["cloudflare","workers"]
+MCP -> ["mcp"]
+
+# index build: 12.1 ms, 92349 bytes in-memory
+
+# recall
+桌面浏览器 -> 5 hits: NanoBrowser, Block World 3D, z-desktop, Block World 3D, Happy Games
+无头浏览器 -> 5 hits: NanoBrowser, z-desktop, Block World 3D, Block World 3D, Happy Games
+知识库 -> 1 hits: ShuGe
+音乐播放器 -> 4 hits: Echo Space, Echo Space, HALO Music, HALO Music
+植物大战僵尸 -> 1 hits: PvZ Web
+Tauri -> 4 hits: z-desktop, z-memory, NanoBrowser, NanoHermes
+
+# compound identifier precision
+query "NanoBrowser" -> 2 hits: NanoBrowser, zhoujungis/NanoBrowser v0.0.4
+(for reference, total docs whose title starts with "Nano": 6)
+
+# fuzzy threshold
+rust (len 4): gated=4 always-on-0.2=9
+rest (len 4): gated=5 always-on-0.2=12
+test (len 4): gated=6 always-on-0.2=8
+tauri (len 5): gated=4 always-on-0.2=4
+browser (len 7): gated=5 always-on-0.2=5
+docker (len 6): gated=0 always-on-0.2=0
+
+# highlight
+[{"text":"NanoBrowser 是一个基于 ","match":false},{"text":"Tauri","match":true},{"text":" 2 的","match":false},{"text":"桌面","match":true},{"text":"浏览器","match":true},{"text":"，支持","match":false},{"text":"无头","match":true},{"text":"自动化","match":true},{"text":"与 ","match":false},{"text":"MCP","match":true}]
+10 parts
+
+dist/search-index.json: 30367 bytes
+  entries=82
+
+dist/en/search-index.json: 31527 bytes
+  entries=82

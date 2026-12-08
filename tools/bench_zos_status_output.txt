@@ -1,0 +1,47 @@
+# status snapshot
+services=6
+  blog         status=operational checks=1   span=partial availability=null (collecting)
+  music        status=operational checks=1   span=partial availability=null (collecting)
+  routewise    status=operational checks=1   span=partial availability=null (collecting)
+  happy-games  status=operational checks=1   span=partial availability=null (collecting)
+  block-world  status=operational checks=1   span=partial availability=null (collecting)
+  echo-space   status=operational checks=1   span=partial availability=null (collecting)
+
+# window constants
+7-day window = 604800000 ms; min span for availability = 432000000 ms; stale after = 93600000 ms (26 h)
+  blog: 1 samples over 0.0 h
+
+# classifyStatus thresholds
+    120 ms -> operational
+   2999 ms -> operational
+   3000 ms -> operational
+   3001 ms -> degraded
+  12000 ms -> degraded
+  ok=false -> outage;  ok=null -> unknown
+
+# dist payload
+files=140 html=80 js=11 css=12
+html total=3714171 B, js total=122815 B, css total=115484 B
+all files=4922083 B
+
+  index.html: html=68068 B, external js=2479 B (1 files), inline js=8951 B
+    readable text units in HTML=1063; JS/HTML ratio=0.04x
+    hydration islands: client:only candidates = 405 markers
+
+  en/index.html: html=68795 B, external js=2479 B (1 files), inline js=8976 B
+    readable text units in HTML=697; JS/HTML ratio=0.04x
+    hydration islands: client:only candidates = 405 markers
+
+  projects/index.html: html=115836 B, external js=2479 B (1 files), inline js=8668 B
+    readable text units in HTML=1555; JS/HTML ratio=0.02x
+    hydration islands: client:only candidates = 737 markers
+
+  search/index.html: html=30900 B, external js=2479 B (1 files), inline js=8668 B
+    readable text units in HTML=258; JS/HTML ratio=0.08x
+    hydration islands: client:only candidates = 81 markers
+
+# shipped search index
+  search-index.json: 30367 B, 82 documents
+    {"page":8,"project":30,"tool":5,"activity":39}; serialized=30367 B of which 1249 B is titles
+  en/search-index.json: 31527 B, 82 documents
+    {"page":8,"project":30,"tool":5,"activity":39}; serialized=31527 B of which 1422 B is titles

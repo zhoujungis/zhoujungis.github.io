@@ -1,0 +1,11 @@
+┌─────────┬─────────────┬───────┬────────┬─────┬─────┬──────────────┐
+│ (index) │ route       │ js    │ median │ min │ max │ indexFetched │
+├─────────┼─────────────┼───────┼────────┼─────┼─────┼──────────────┤
+│ 0       │ '/'         │ false │ 416    │ 400 │ 416 │ false        │
+│ 1       │ '/'         │ true  │ 116    │ 112 │ 288 │ false        │
+│ 2       │ '/projects' │ false │ 436    │ 420 │ 436 │ false        │
+│ 3       │ '/projects' │ true  │ 144    │ 136 │ 296 │ false        │
+└─────────┴─────────────┴───────┴────────┴─────┴─────┴──────────────┘
+/: JS off 416ms -> JS on 116ms, delta -300ms (-72%)
+/projects: JS off 436ms -> JS on 144ms, delta -292ms (-67%)
+search-index.json fetched during idle page load: false
