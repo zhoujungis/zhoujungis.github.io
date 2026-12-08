@@ -1,0 +1,1491 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Text must stay zoomable (WCAG 1.4.4) — no scale limits here.
+         Rationale for the whole zoom story lives in global.scss. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="适用读者：手上有一堆散落的项目、想把它们收进一个自己站得住的门户的人；正在给中文站点做站内搜索，被「输入两个字搜不到」教育过的人；" />
+<!-- Google Search Console 站点验证 -->
+    <meta name="google-site-verification" content="1Cv5EI2xZqXCaZnwCBQJBHukLAD6SJkn1gfuamc7fpU" />
+    <link rel="canonical" href="https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/" />
+    <meta property="og:title" content="30 个应用的门户：快照同步与中文检索" />
+    <meta property="og:description" content="适用读者：手上有一堆散落的项目、想把它们收进一个自己站得住的门户的人；正在给中文站点做站内搜索，被「输入两个字搜不到」教育过的人；" />
+    <meta property="og:url" content="https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/" />
+    <meta property="og:site_name" content="尘世栈帧" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:image" content="https://blog.zhoujun.dev/photos/z-os-portal-cover.png" />
+    <meta property="og:image:secure_url" content="https://blog.zhoujun.dev/photos/z-os-portal-cover.png" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="30 个应用的门户：快照同步与中文检索 封面" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="30 个应用的门户：快照同步与中文检索" />
+    <meta name="twitter:description" content="适用读者：手上有一堆散落的项目、想把它们收进一个自己站得住的门户的人；正在给中文站点做站内搜索，被「输入两个字搜不到」教育过的人；" />
+    <meta name="twitter:image" content="https://blog.zhoujun.dev/photos/z-os-portal-cover.png" />
+    <link rel="alternate" type="application/rss+xml" title="尘世栈帧 RSS" href="https://blog.zhoujun.dev/rss.xml" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f7f7f2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#18201c" media="(prefers-color-scheme: dark)" />
+    <meta name="author" content="Stack Frame" />
+    <title>30 个应用的门户：快照同步与中文检索 | 尘世栈帧</title>
+    <!-- 站点级结构化数据：作为文章 Article 的 isPartOf / publisher 锚点。 -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://blog.zhoujun.dev/#website",
+            "url": "https://blog.zhoujun.dev/",
+            "name": "尘世栈帧",
+            "description": "尘世栈帧 — 技术、编程、AI 与科学，以及 Happy Games、Halo Music 等在浏览器里就能用的原创项目。",
+            "inLanguage": "zh-CN",
+            "publisher": { "@id": "https://blog.zhoujun.dev/#publisher" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://blog.zhoujun.dev/#person",
+            "name": "Stack Frame",
+            "url": "https://blog.zhoujun.dev/about/",
+            "sameAs": ["https://github.com/zhoujungis"]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://blog.zhoujun.dev/#publisher",
+            "name": "尘世栈帧",
+            "url": "https://blog.zhoujun.dev/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://blog.zhoujun.dev/icons/icon-512.png",
+              "width": 512,
+              "height": 512
+            }
+          }
+        ]
+      }
+    </script>
+    <!-- Google Analytics — set VITE_GA_ID env var to enable. Until then, no GA scripts. -->
+    <script>
+      (function(){var r=sessionStorage.getItem('redirect');if(r){sessionStorage.removeItem('redirect');history.replaceState(null,null,r);}})();
+    </script>
+    <!-- KaTeX + Mermaid are injected on demand by MarkdownView.vue only when
+         the current article actually contains math ($...$) or ```mermaid
+         blocks. Pinned versions + SRI hashes are kept there (see loadMath/
+         loadMermaid) to defend against CDN supply-chain compromise. -->
+
+    <!-- Cross-origin hints: API is called on first paint, covers come from
+         Unsplash, KaTeX/Mermaid load from jsdelivr on demand. -->
+    <link rel="preconnect" href="https://zhoujun123.pythonanywhere.com" crossorigin />
+    <link rel="dns-prefetch" href="https://images.unsplash.com" />
+    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
+
+    <!-- Service Worker — register only; updates propagate via sw.js byte
+         differences (skipWaiting + clients.claim in sw.js). Unregistering on
+         every load forced a full SW reinstall + shell refetch each visit. -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js');
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-BntEFsM5.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/_plugin-vue_export-helper-tRUQJj3d.js">
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-QTnfLwEv.js">
+    <link rel="modulepreload" crossorigin href="/assets/client-DDSzq_-U.js">
+    <link rel="stylesheet" crossorigin href="/assets/index.DnfPoa2_.css">
+      <meta property="article:section" content="项目实战" />
+  
+<style>
+.ns-article{max-width:780px;margin:96px auto 64px;padding:0 20px;line-height:1.85;color:var(--text-primary,#1f2a24);font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif}
+.ns-article .ns-breadcrumb{font-size:.8rem;line-height:1.6;margin-bottom:.8em;color:#657168}
+.ns-article .ns-breadcrumb a{color:#3f6b57;text-decoration:none}
+.ns-article h1{font-size:1.8rem;line-height:1.4;margin:0 0 .6em}
+.ns-article h2{font-size:1.4rem;margin:1.6em 0 .6em}
+.ns-article h3{font-size:1.2rem;margin:1.4em 0 .5em}
+.ns-article p{margin:.8em 0}
+.ns-article img{max-width:100%;height:auto;border-radius:8px}
+.ns-article pre{background:#faf5f7;border-left:3px solid #3f6b57;border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:.85em}
+.ns-article code{font-family:SFMono-Regular,'Cascadia Code',Consolas,monospace;font-size:.9em}
+.ns-article table{border-collapse:collapse;margin:1em 0}
+.ns-article .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.ns-article th,.ns-article td{border:1px solid #dce2da;padding:8px 12px}
+.ns-article a{color:#3f6b57}
+.ns-article .ns-meta{color:#657168;font-size:.85rem;margin-bottom:1.5em}
+.ns-article .ns-taxonomy{font-size:.82rem;line-height:1.9;color:#657168;margin:1.2em 0}
+.ns-article .ns-taxonomy a{color:#3f6b57;text-decoration:none;margin-right:.6em}
+.ns-article .ns-series{margin:1.4em 0;padding:14px 16px;background:#f2f4ee;border-radius:8px;font-size:.9rem}
+.ns-article .ns-series ol{margin:.6em 0;padding-left:1.4em}
+.ns-article .ns-topic{margin:2em 0;padding:16px;border:1px solid #dce2da;border-radius:8px}
+.ns-article .ns-topic a{color:#3f6b57}
+.ns-article .ns-pager,.ns-article .ns-related{margin-top:2em;padding-top:1em;border-top:1px solid #dce2da;font-size:.9rem}
+.ns-article .ns-pager a,.ns-article .ns-related a{color:#3f6b57;text-decoration:none}
+.ns-article .ns-pager li,.ns-article .ns-related li{margin:.4em 0}
+.ns-article .ns-site-nav{margin-top:2em;padding-top:1em;border-top:1px solid #dce2da;font-size:.88rem;line-height:2}
+.ns-article .ns-site-nav a{color:#3f6b57;text-decoration:none;margin-right:.9em}
+.ns-home-list{max-width:780px;margin:96px auto 64px;padding:0 20px;line-height:1.8;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif}
+.ns-home-list h1{font-size:1.6rem;margin:0 0 .5em}
+.ns-home-list h2{font-size:1.12rem;margin:2em 0 .5em;padding-bottom:.35em;border-bottom:1px solid #dce2da}
+.ns-home-list ul{padding-left:1.2em}
+.ns-home-list li{margin:.4em 0}
+.ns-home-list a{color:#3f6b57}
+.ns-home-list .ns-sub{color:#3f6b57;font-size:.95rem;font-weight:700;letter-spacing:.18em;margin:.3em 0 .9em}
+.ns-home-list .ns-lede{font-size:1rem;font-weight:700;margin:.6em 0}
+.ns-home-list .ns-meta,.ns-home-list .ns-date{color:#657168;font-size:.82rem}
+.ns-home-list .ns-excerpt{color:#657168;font-size:.85rem;line-height:1.7;margin:.25em 0 1em}
+.ns-home-list .ns-more{color:#657168;font-size:.88rem}
+.ns-home-list .ns-nav{margin-top:2.5em;padding-top:1em;border-top:1px solid #dce2da;font-size:.88rem;line-height:2}
+.ns-home-list .ns-nav a{margin-right:.9em}
+.ns-list{max-width:780px;margin:96px auto 64px;padding:0 20px;line-height:1.8;font-family:'PingFang SC','Hiragino Sans GB','Noto Sans SC','Microsoft YaHei','Segoe UI',sans-serif}
+.ns-list h1{font-size:1.8rem;margin:0 0 .4em}
+.ns-list h2{font-size:1.15rem;margin:1.6em 0 .4em;padding-bottom:.3em;border-bottom:1px solid #dce2da}
+.ns-list h3{font-size:1rem;margin:1.2em 0 .3em;color:#657168}
+.ns-list .ns-lead{color:#657168;font-size:.9rem;margin:0 0 1.5em}
+.ns-list ul{padding-left:1.2em;margin:.3em 0}
+.ns-list li{margin:.35em 0}
+.ns-list a{color:#3f6b57}
+.ns-list .ns-date{color:#657168;font-size:.82rem}
+.ns-list .ns-nav{margin-top:2.5em;padding-top:1em;border-top:1px solid #dce2da;font-size:.9rem}
+.ns-list .ns-nav a{margin-right:.8em}
+</style>
+    <link rel="alternate" hreflang="zh-CN" href="https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/" />
+    <link rel="alternate" hreflang="en" href="https://blog.zhoujun.dev/en/article/z-os-static-portal-snapshots-and-cjk-search/" />
+    <link rel="alternate" hreflang="x-default" href="https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/" />
+    <meta property="og:type" content="article" />
+    <meta property="article:published_time" content="2026-12-08T18:14:24.380156+08:00" />
+        <meta property="article:modified_time" content="2026-12-08T18:14:24.380156+08:00" />
+        <meta property="article:tag" content="Astro" />
+    <meta property="article:tag" content="TypeScript" />
+    <meta property="article:tag" content="搜索" />
+    <meta property="article:tag" content="静态站点" />
+    <meta property="article:tag" content="项目实战" />
+    <script type="application/ld+json" data-article-jsonld="1">{"@context":"https://schema.org","@graph":[{"@type":"Article","@id":"https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/#article","url":"https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/","headline":"30 个应用的门户：快照同步与中文检索","description":"适用读者：手上有一堆散落的项目、想把它们收进一个自己站得住的门户的人；正在给中文站点做站内搜索，被「输入两个字搜不到」教育过的人；","image":"https://blog.zhoujun.dev/photos/z-os-portal-cover.png","datePublished":"2026-12-08T18:14:24.380156+08:00","dateModified":"2026-12-08T18:14:24.380156+08:00","author":{"@type":"Person","@id":"https://blog.zhoujun.dev/#person","name":"Stack Frame"},"publisher":{"@id":"https://blog.zhoujun.dev/#publisher"},"isPartOf":{"@id":"https://blog.zhoujun.dev/#website"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/"},"articleSection":"项目实战","keywords":"Astro, TypeScript, 搜索, 静态站点, 项目实战","inLanguage":"zh-CN","wordCount":18044},{"@type":"BreadcrumbList","@id":"https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"首页","item":"https://blog.zhoujun.dev/"},{"@type":"ListItem","position":2,"name":"文章","item":"https://blog.zhoujun.dev/articles/"},{"@type":"ListItem","position":3,"name":"30 个应用的门户：快照同步与中文检索","item":"https://blog.zhoujun.dev/article/z-os-static-portal-snapshots-and-cjk-search/"}]}]}</script>
+    <script type="application/json" id="prerender-article">{"slug":"z-os-static-portal-snapshots-and-cjk-search","title":"30 个应用的门户：快照同步与中文检索","created_at":"2026-12-08T18:14:24.380156+08:00","updated_at":"2026-12-08T18:14:24.380195+08:00","author":null,"category":{"id":14,"name":"项目实战","slug":"projects"},"tags":[{"id":236,"name":"Astro","slug":"astro"},{"id":201,"name":"TypeScript","slug":"typescript"},{"id":186,"name":"搜索","slug":"search"},{"id":203,"name":"静态站点","slug":"static-site"},{"id":232,"name":"项目实战","slug":"project-practice"}],"cover_image":"/photos/z-os-portal-cover.png","excerpt":"适用读者：手上有一堆散落的项目、想把它们收进一个自己站得住的门户的人；正在给中文站点做站内搜索，被「输入两个字搜不到」教育过的人；以及任何想搞清楚「静态站到底能不能不撒谎」的人——这个项目的答案是可以，但代价是每条数据都要有来源。 技术栈：Astro 7（ output: 'static' ）+ TypeScript ","reading_time":69,"views_count":2,"likes_count":0,"prev_article":null,"next_article":null}</script>
+  </head>
+  <body>
+    <div id="app"><div class="ns-article"><nav class="ns-breadcrumb"><a href="https://blog.zhoujun.dev/">首页</a> / <a href="https://blog.zhoujun.dev/articles/">文章</a> / <span>30 个应用的门户：快照同步与中文检索</span></nav><h1>30 个应用的门户：快照同步与中文检索</h1><div class="ns-meta">2026/12/8 · Stack Frame</div><p class="ns-taxonomy">分类：<a href="https://blog.zhoujun.dev/topics/projects/">项目实战</a> · 标签：Astro <a href="https://blog.zhoujun.dev/tags/typescript/">TypeScript</a> 搜索 静态站点 <a href="https://blog.zhoujun.dev/tags/project-practice/">项目实战</a></p><nav class="ns-series"><p><strong>本系列 · 项目实战</strong>（13 篇）</p><ol><li><a href="https://blog.zhoujun.dev/article/nanobrowser-tauri-webview2/">NanoBrowser 拆解：手写进程内 CDP</a></li><li><a href="https://blog.zhoujun.dev/article/nanohermes-rust-coding-agent/">NanoHermes：零运行时的 Rust Agent</a></li><li><a href="https://blog.zhoujun.dev/article/nanoss-windows-ssh-client/">NanoSSH：13 MB 的 Windows SSH 客户端怎么做</a></li><li><a href="https://blog.zhoujun.dev/article/micromd-3mb-markdown-reader/">micromd：3 MB 的单文件 Markdown 阅读器</a></li><li><a href="https://blog.zhoujun.dev/article/nanoapi-wails-http-client/">NanoAPI：用 Go + Wails 造一个够用的 Postman</a></li><li><a href="https://blog.zhoujun.dev/article/z-bot-local-first-ai-assistant/">Z Bot：本地优先的私人 AI 助理怎么搭</a></li><li><a href="https://blog.zhoujun.dev/article/interviewatlas-daily-crawl-llm-analysis/">InterviewAtlas：3 万条面经的自动采集与 LLM 归纳</a></li><li><a href="https://blog.zhoujun.dev/article/aidevops-terminal-client/">【开源】aidevops 技术拆解：研发数据关联与可解释风险</a></li><li><a href="https://blog.zhoujun.dev/article/halo-music-square-architecture/">Halo 音乐广场技术拆解：多音源在线音乐应用</a></li><li><a href="https://blog.zhoujun.dev/article/happy-games-24-games-zero-framework-guide/">快乐小游戏：24 款零框架小游戏的全栈实践</a></li><li><a href="https://blog.zhoujun.dev/article/google-matter-smart-home-dev-guide/">谷歌 Matter 智能家居开发完全指南：从入门到认证</a></li><li><a href="https://blog.zhoujun.dev/article/devbox-registry-driven-toolbox/">DevBox：把 42 个在线工具做成一个可维护的产品，而不是 42 个页面</a></li><li><a href="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/">AI 算命站：一个边缘 Worker 的三道信任边界</a></li></ol><p><a href="https://blog.zhoujun.dev/topics/projects/">查看项目实战专题</a></p></nav><div class="markdown-body"><blockquote>
+
+适用读者：手上有一堆散落的项目、想把它们收进一个自己站得住的门户的人；正在给中文站点做站内搜索，被「输入两个字搜不到」教育过的人；以及任何想搞清楚「静态站到底能不能不撒谎」的人——这个项目的答案是可以，但代价是每条数据都要有来源。
+技术栈：Astro 7（<code>output: 'static'</code>）+ TypeScript 严格模式 + Zod 4 内容 schema + Vue 3 岛屿 + MiniSearch 7 + Tailwind v4 + Cloudflare Pages。构建期只读仓库内的快照文件，运行时不发一个请求。
+结论先行：这个门户有 30 个应用、5 个工具、76 个可索引路由，构建产物 140 个文件、4.9 MB。它的三条硬规则是：<strong>构建不访问外网</strong>（快照在 CI 里同步好再提交）、<strong>没有可靠来源的模块就隐藏</strong>（不伪造 Logo、截图、可用率）、<strong>正文不依赖 JavaScript</strong>（JS 只负责水合岛屿）。三组实测撑着这三个结论：GitHub 快照在 ETag 加持下从 1,215,354 字节降到 0 字节、60 个请求全部 304；中文检索把整词索引的 3/12 首位命中率抬到 11/12 前五命中；六个核心路由在 <code>JavaScriptEnabled=false</code> 下依然各自渲染出 2,128 到 6,500 字符的可读正文，首页 h1 文本长度与开 JS 时完全相同。
+阅读时间：约 44 分钟 | 难度：进阶 | 收获：一套「构建期快照 + 失效兜底」的同步骨架、一份可复算的中文检索分词对照实验（含索引体积与噪音比）、一份把静态站首屏讲清楚的字节账，以及一条我后来才想明白的原则——静态站不是「没有后端」，而是「后端被搬到了构建期」。
+</blockquote>
+
+<strong>目录</strong>
+<ul>
+<li>已经有博客了，为什么还要写一个门户</li>
+<li>三条不许违反的规则</li>
+<li>内容模型：用 Zod 把 JSON 变成编译期契约</li>
+<li>什么时候信任一个快照：测试与 CI</li>
+<li>快照一：GitHub 的白名单</li>
+<li>实测：1,215,354 字节到 0 字节</li>
+<li>同步失败时的三种状态</li>
+<li>快照二：博客 RSS，只认页面声明的 feed</li>
+<li>快照三：状态探测与重定向白名单</li>
+<li>为什么状态页敢写「数据收集中」</li>
+<li>检索第一层：中文从来不是一个「词」</li>
+<li>实测：整词 3/12，二元组 11/12</li>
+<li>检索第二层：复合标识符不许扩散</li>
+<li>检索第三层：模糊匹配要设门槛</li>
+<li>实测：拼写错误救回 2/4，短词噪音 0 对 14</li>
+<li>索引体积：90 KB、79 KB、57 KB 的取舍</li>
+<li>检索第四层：高亮与它没做完的部分</li>
+<li>无 JS：把正文从 JavaScript 里救出来</li>
+<li>实测：六个路由，两套浏览器配置</li>
+<li>水合的真实代价：110 KB 换到了什么</li>
+<li>双语：一份实现，两套路由</li>
+<li>82 个文档：构建期索引的形状</li>
+<li>CSP 与 <code>_headers</code>：静态站也不是零攻击面</li>
+<li>上线 Checklist</li>
+<li>高频 FAQ</li>
+<li>写在最后</li>
+</ul>
+<hr>
+<h2>已经有博客了，为什么还要写一个门户</h2>
+
+我有一个博客，它写长文。长文的问题是它只擅长一件事：把一件事讲深。它不擅长告诉你「这个人一共做了多少东西、现在哪些能用、最近在动什么」。
+
+于是这些信息散在三个地方：GitHub 主页（仓库和 Release）、博客（文章）、若干个各自部署的 Cloudflare Pages 站点（在线体验）。想给别人看「我一共做了 30 个东西」的时候，你得让人点开三个地方。
+
+门户要解决的是这个。它要回答四个问题，每个都要有可核实的数据来源：
+<ol>
+<li><strong>一共有哪些东西？</strong> 30 个应用，分六个家族（<code>Nano/</code> 轻量桌面工具、<code>Z/</code> 本地优先 AI、<code>Halo/</code> 音乐与沉浸式体验、<code>Cloud/</code> Cloudflare 原生、<code>Play/</code> 游戏与 3D、<code>Craft/</code> 工程效率与质量）。</li>
+<li><strong>哪些现在真的能用？</strong> 有 <code>websiteUrl</code> 的才算能点开，没上线的不给假的下载链接。</li>
+<li><strong>最近在动什么？</strong> GitHub 各仓库的最新 Release 和最近一次公开推送，加上人工确认的里程碑。</li>
+<li><strong>这些服务现在活着吗？</strong> 六个白名单服务的低频探测记录。</li>
+</ol>
+
+这四个问题有一个共同点：<strong>答案都不在产品代码里，在外部世界</strong>。而静态站最不能做的事，就是「在构建的时候去问外部世界」。
+
+于是这个项目的第一条规则就出来了：构建期只读快照。
+
+先把结论摊开，后面逐条验：
+<ul>
+<li><strong>快照必须能在 CI 里增量同步</strong>。GitHub API 的无条件请求一次要拉 1,215,354 字节，但加上 <code>If-None-Match</code> 之后变成 0 字节、60 个请求全部 304，四万毫秒的往返时间变成了纯延迟。</li>
+<li><strong>同步失败不能阻断构建</strong>。每个仓库有 <code>success</code> / <code>stale</code> / <code>unavailable</code> 三种状态，从没成功过的仓库字段是 <code>null</code>，不是 0。</li>
+<li><strong>中文检索不能按「词」切</strong>。整词索引在 12 条中文查询上只拿到 3/12 的首位命中；加上二元组之后是 9/12 首位、11/12 前五。</li>
+<li><strong>正文必须在没有 JS 的时候还在</strong>。80 个构建出来的 HTML 里，没有一个把正文藏在客户端渲染后面；六个核心路由在 JS 关闭时分别渲染出 2,128 / 3,947 / 4,507 / 6,500 / 1,159 / 203 个字符。</li>
+</ul>
+<h2>三条不许违反的规则</h2>
+
+在写第一行代码之前，这个项目定了三条规则。它们后来决定了几乎每一个实现细节。
+
+<strong>规则一：构建不访问外网。</strong>
+
+<code>output: 'static'</code> 的 Astro 构建应该是一个纯函数：同样的输入，同样的输出。一旦构建里有一个 <code>fetch</code>，这句话就不成立了——网络抖一下，产物就变一次，而且你没法复现三天前的那次构建。
+
+所以所有外部数据都走快照：<code>src/data/github.json</code>、<code>src/data/blog.json</code>、<code>src/data/status.json</code>。构建只读这三个文件。同步发生在 GitHub Actions 里，跑完之后把变化提交回仓库。
+
+<strong>规则二：没有可靠来源的模块就隐藏。</strong>
+
+这条规则最容易被自己破坏。页面空着不好看，于是你想「随便放一个占位 Logo」「估算一个可用率」「写一个大概的下载链接」。
+
+这个项目里，<code>lab</code> 和 <code>milestones</code> 两个集合在很长一段时间里都是空的——目录存在、schema 存在、页面存在，但一条记录都没有。页面就显示空状态。<code>logo</code> 和 <code>cover</code> 是可选字段，缺了就退化成名称字标，不用框架默认图标代替，也不生成一个假的产品界面截图。
+
+状态页同理。它不叫「SLA」，它叫「观测记录」。没有足够历史的时候，可用率字段就是 <code>null</code>，页面上显示「数据收集中」。
+
+<strong>规则三：正文不依赖 JavaScript。</strong>
+
+这一条决定了组件架构。Astro 的岛屿模型很容易滑向「全站上 Vue」：反正都写 Vue 更顺手。但那样一来，页面内容就进了 JS bundle，禁用 JS 或者 JS 加载失败的时候，用户看到的是空白。
+
+所以页面实现（<code>src/views/</code>）全部是 Astro 组件，输出静态 HTML。只有四个东西是 Vue 岛屿：主题切换、移动端菜单、命令面板、项目筛选。它们的共同点是——<strong>没有它们页面仍然可读</strong>。
+
+三条规则听起来像洁癖，但它们各自对应一个具体的故障：构建不可复现、数据说谎、页面白屏。
+<h2>内容模型：用 Zod 把 JSON 变成编译期契约</h2>
+
+30 个项目存在 30 个 JSON 文件里，用 Astro 的 <code>glob</code> loader 读进来，用 Zod 校验：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">projects</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">defineCollection</span><span class="p">({</span>
+<span class="w">  </span><span class="nx">loader</span><span class="o">:</span><span class="w"> </span><span class="kt">glob</span><span class="p">({</span><span class="w"> </span><span class="nx">pattern</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;**/*.json&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">base</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;./src/content/projects&#39;</span><span class="w"> </span><span class="p">}),</span>
+<span class="w">  </span><span class="nx">schema</span><span class="o">:</span><span class="w"> </span><span class="kt">z.object</span><span class="p">({</span>
+<span class="w">    </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">series</span><span class="o">:</span><span class="w"> </span><span class="kt">z.enum</span><span class="p">([</span><span class="s1">&#39;Nano&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Z&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Halo&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Cloud&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Play&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;Craft&#39;</span><span class="p">]),</span>
+<span class="w">    </span><span class="nx">category</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">status</span><span class="o">:</span><span class="w"> </span><span class="kt">z.enum</span><span class="p">([</span><span class="s1">&#39;released&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;active&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;experimental&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;archived&#39;</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;planned&#39;</span><span class="p">]),</span>
+<span class="w">    </span><span class="nx">tagline</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">description</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">featured</span><span class="o">:</span><span class="w"> </span><span class="kt">z.boolean</span><span class="p">().</span><span class="k">default</span><span class="p">(</span><span class="kc">false</span><span class="p">),</span>
+<span class="w">    </span><span class="nx">displayOrder</span><span class="o">:</span><span class="w"> </span><span class="kt">z.number</span><span class="p">().</span><span class="kr">int</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">repository</span><span class="o">:</span><span class="w"> </span><span class="kt">z.url</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">technologies</span><span class="o">:</span><span class="w"> </span><span class="kt">z.array</span><span class="p">(</span><span class="nx">z</span><span class="p">.</span><span class="kt">string</span><span class="p">()),</span>
+<span class="w">    </span><span class="nx">features</span><span class="o">:</span><span class="w"> </span><span class="kt">z.array</span><span class="p">(</span><span class="nx">z</span><span class="p">.</span><span class="kt">string</span><span class="p">()),</span>
+<span class="w">    </span><span class="nx">architecture</span><span class="o">:</span><span class="w"> </span><span class="kt">z.array</span><span class="p">(</span><span class="nx">z</span><span class="p">.</span><span class="kt">string</span><span class="p">()),</span>
+<span class="w">    </span><span class="nx">logo</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">().</span><span class="nx">optional</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">cover</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">().</span><span class="nx">optional</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">accent</span><span class="o">:</span><span class="w"> </span><span class="kt">z.string</span><span class="p">().</span><span class="nx">regex</span><span class="p">(</span><span class="sr">/^#[0-9a-fA-F]{6}$/</span><span class="p">),</span>
+<span class="w">    </span><span class="nx">websiteUrl</span><span class="o">:</span><span class="w"> </span><span class="kt">z.url</span><span class="p">().</span><span class="nx">optional</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">downloadUrl</span><span class="o">:</span><span class="w"> </span><span class="kt">z.url</span><span class="p">().</span><span class="nx">optional</span><span class="p">(),</span>
+<span class="w">    </span><span class="nx">keywords</span><span class="o">:</span><span class="w"> </span><span class="kt">z.array</span><span class="p">(</span><span class="nx">z</span><span class="p">.</span><span class="kt">string</span><span class="p">()).</span><span class="k">default</span><span class="p">([]),</span>
+<span class="w">  </span><span class="p">}),</span>
+<span class="p">});</span>
+</code></pre></div>
+
+
+这段 schema 有四处在干活，不是装饰：
+
+<strong><code>series</code> 是枚举，不是字符串。</strong> 写错一个家族名，构建直接失败。三十个文件里手写 <code>"Halo"</code> 和 <code>"halo"</code> 的差别，靠人眼是查不出来的，靠枚举是一秒钟的事。
+
+<strong><code>repository</code> 是 <code>z.url()</code>，不是 <code>z.string()</code>。</strong> 而且这个字段不只是展示用——GitHub 同步脚本会<strong>从这 30 个文件里反推白名单</strong>（后面细讲）。字段格式错，白名单就少一个仓库，而且不会报错。
+
+<strong><code>accent</code> 有正则。</strong> 每个项目有一个品牌色，用 <code>#RRGGBB</code>。这个颜色会被写进内联 <code>style</code>，所以它必须是一个安全的字面量。用正则约束的是一个实际的安全边界，不是格式强迫症。
+
+<strong><code>logo</code> 和 <code>cover</code> 是可选的。</strong> 这就是规则二在类型系统里的表达：没有素材的项目在类型上是合法的，不需要你硬塞一个假路径。
+
+关键的一点是：<strong>任何字段不合法都会让构建失败</strong>。这是 Zod 在这个项目里最大的价值——它把一个运行时才会暴露的问题（页面上少了一个字段）变成了构建期的问题。
+
+而 schema 旁边还有一层：<code>src/i18n/content.ts</code> 的翻译覆盖层。中文可以只覆盖需要调整的字段，英文必须为每个项目提供 <code>category</code>、<code>tagline</code>、<code>description</code>、<code>features</code>、<code>architecture</code>，否则单元测试失败。这一层不看页面，只看数据：<code>tests/unit/i18n.test.ts</code> 会遍历 30 个项目，确认中英两种语言都有覆盖层。
+
+这套约束生效之后，30 个文件的真实分布是这样的：
+<div class="codehilite"><pre><span></span><code><span class="c1"># field presence across 30 projects</span>
+<span class="w">  </span><span class="n">name</span><span class="w">           </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">series</span><span class="w">         </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">category</span><span class="w">       </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">status</span><span class="w">         </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">tagline</span><span class="w">        </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">description</span><span class="w">    </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">featured</span><span class="w">       </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">displayOrder</span><span class="w">   </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">repository</span><span class="w">     </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">technologies</span><span class="w">   </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">features</span><span class="w">       </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">architecture</span><span class="w">   </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">accent</span><span class="w">         </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">keywords</span><span class="w">       </span><span class="mi">30</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">required</span>
+<span class="w">  </span><span class="n">logo</span><span class="w">            </span><span class="mi">8</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">optional</span>
+<span class="w">  </span><span class="n">cover</span><span class="w">          </span><span class="mi">12</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">optional</span>
+<span class="w">  </span><span class="n">websiteUrl</span><span class="w">      </span><span class="mi">7</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">optional</span>
+<span class="w">  </span><span class="n">downloadUrl</span><span class="w">     </span><span class="mi">0</span><span class="o">/</span><span class="mi">30</span><span class="w">  </span><span class="n">optional</span>
+
+<span class="c1"># series distribution (enum: 6 values)</span>
+<span class="w">  </span><span class="n">Nano</span><span class="w">     </span><span class="mi">8</span><span class="w">    </span><span class="n">Craft</span><span class="w">    </span><span class="mi">6</span><span class="w">    </span><span class="n">Z</span><span class="w">        </span><span class="mi">5</span>
+<span class="w">  </span><span class="n">Cloud</span><span class="w">    </span><span class="mi">5</span><span class="w">    </span><span class="n">Play</span><span class="w">     </span><span class="mi">4</span><span class="w">    </span><span class="n">Halo</span><span class="w">     </span><span class="mi">2</span>
+
+<span class="c1"># status distribution (enum: 5 values)</span>
+<span class="w">  </span><span class="n">released</span><span class="w">       </span><span class="mi">17</span>
+<span class="w">  </span><span class="n">active</span><span class="w">         </span><span class="mi">13</span>
+
+<span class="c1"># featured / displayOrder</span>
+<span class="w">  </span><span class="n">featured</span><span class="o">=</span><span class="bp">true</span><span class="p">:</span><span class="w"> </span><span class="mi">8</span>
+<span class="w">  </span><span class="n">displayOrder</span><span class="w"> </span><span class="nb">range</span><span class="w"> </span><span class="mf">10.</span><span class="o">.</span><span class="mi">300</span><span class="p">,</span><span class="w"> </span><span class="n">duplicates</span><span class="o">=</span><span class="mi">0</span>
+
+<span class="c1"># accent values: 30 present, 0 violate /^#[0-9a-fA-F]{6}$/</span>
+<span class="w">  </span><span class="n">distinct</span><span class="w"> </span><span class="n">accents</span><span class="p">:</span><span class="w"> </span><span class="mi">28</span>
+
+<span class="c1"># repository whitelist: 30/30 accepted, 0 dropped</span>
+<span class="w">  </span><span class="n">unique</span><span class="w"> </span><span class="n">repos</span><span class="p">:</span><span class="w"> </span><span class="mi">30</span><span class="w"> </span><span class="p">(</span><span class="n">dedupe</span><span class="w"> </span><span class="n">saved</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="n">duplicate</span><span class="w"> </span><span class="n">request</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+
+<span class="c1"># i18n overlay keys: zh=30 en=30 (projects=30)</span>
+<span class="w">  </span><span class="n">projects</span><span class="w"> </span><span class="n">missing</span><span class="w"> </span><span class="n">from</span><span class="w"> </span><span class="n">en</span><span class="w"> </span><span class="n">overlay</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span>
+</code></pre></div>
+
+
+这组数字里有四处值得读：
+
+<strong>一、<code>logo</code> 只有 8/30，<code>cover</code> 只有 12/30。</strong> 也就是说 22 个项目没有 Logo、18 个项目没有封面。如果可选字段不是真的可选，这 40 个缺口会变成 40 个假的占位图标或 40 个编造的截图。<strong>规则二不是洁癖，它是这些缺口唯一的正确出路。</strong>
+
+<strong>二、<code>downloadUrl</code> 是 0/30。</strong> 所有项目要么是网页应用、要么从 Release 分发，没有一个需要「下载」按钮。这个字段留在 schema 里，是为了将来真有桌面安装包的时候有地方放，而不是为了现在填满它。
+
+<strong>三、<code>status</code> 只用到 5 个枚举值里的 2 个</strong>（<code>released</code> 17 个、<code>active</code> 13 个），<code>experimental</code> / <code>archived</code> / <code>planned</code> 目前是空的。这同样是诚实的：没有实验性项目就不该有 experimental 状态的条目。
+
+<strong>四、<code>displayOrder</code> 范围 10..300、无重复。</strong> 之所以留出 10 的间隔（10、20、30……），是为了将来在中间插入一个项目时不用重排所有数字。<code>duplicates=0</code> 是当前状态，但它不是被 schema 保证的——schema 只约束 <code>z.number().int()</code>，重复值是合法的。<strong>这是一个我选择不去强制的约束</strong>，因为「重排权重」比「插入一个重复值然后手动改」便宜得多。真要强制，就得在测试里加一条断言，而 30 个项目里插入一次就会失败，反而不方便。
+<h2>什么时候信任一个快照：测试与 CI</h2>
+
+前面所有关于「构建期快照」的说法，都依赖一个前提：<strong>快照里的每个字段都被一个测试或一个 schema 盯着</strong>。否则「构建不访问外网」只是把不确定性从运行时搬到了构建时。
+
+这个项目有 30 个单元测试、22 个 E2E 用例。跑一遍的真实输出：
+<div class="codehilite"><pre><span></span><code> ✓ tests/unit/status.test.ts     (4 tests)   17ms
+ ✓ tests/unit/search.test.ts     (9 tests)   39ms
+ ✓ tests/unit/i18n.test.ts       (8 tests)   67ms
+ ✓ tests/unit/snapshots.test.ts  (9 tests)   59ms
+
+ Test Files  4 passed (4)
+      Tests  30 passed (30)
+   Duration  607ms
+</code></pre></div>
+
+
+四个文件的分工，正好对应前面四节：
+
+<strong><code>snapshots.test.ts</code>（9 个）</strong> 盯的是三个同步脚本的纯函数部分。它测的是「GitHub 字段归一化保留 0 值、不泄漏私有字段」「忽略草稿 Release，选择最新非草稿」「失败时保留旧快照或标记不可用」「只发现声明的 Feed 链接」「摘要去标签、去脚本、解码实体」「状态探测拒绝白名单外重定向」。<strong>注意这些都是纯函数</strong>——测试不需要真的发请求，因为 <code>normalizeRelease</code>、<code>normalizeSummary</code>、<code>findFeedLinks</code> 都是不依赖网络的。
+
+这是这个项目里最重要的可测试性决定：<strong>把「发请求」和「解释响应」分开</strong>。同步脚本的 <code>main</code> 部分（<code>syncGitHub</code>、<code>syncBlog</code>）会真的联网，但所有容易出错的逻辑都在纯函数里。所以测试跑 59 ms，不需要 mock fetch，也不会因为 GitHub 限流而失败。
+
+<strong><code>search.test.ts</code>（9 个）</strong> 盯的是分词与检索。它测的内容和我前面做的对照实验高度重合：中文整词 + 二元组、英文驼峰与连字符拆分、按名称 / 技术栈 / 中文描述检索、短词不模糊、复合词不扩散、标题权重高于正文、空查询返回空、高亮片段切分。
+
+<strong><code>i18n.test.ts</code>（8 个）</strong> 盯的是双语。最关键的一条是遍历 <code>ui.en</code> 的所有值，<strong>任何空字符串都失败</strong>。还有一条是遍历 30 个项目，确认两种语言都有覆盖层。这就是前面「zh=30 en=30、missing=0」那个数据被守住的方式——不是靠我每次记得填。
+
+<strong><code>status.test.ts</code>（4 个）</strong> 盯的是那三个常量。无数据保持 <code>unknown</code>、超过 26 小时视为过期、未覆盖 5 天不显示可用率、完整窗口按 <code>operational + degraded</code> 计算。<strong>这四个用例正好是我在「为什么敢写数据收集中」那一节讲的四个判断</strong>，一条不多一条不少。
+
+E2E 是 22 个用例，跑在 Desktop Chrome 和 Pixel 5 两套配置上，所以实际是 44 次。它们覆盖的东西更偏「最终用户能看到什么」：全部核心路由可渲染且标题 / 语言 / canonical / hreflang 正确、语言切换保留路径与查询参数、中英两版都暴露 30 个应用与 8 个精选、项目筛选可组合可重置、命令面板可键盘检索且 Escape 关闭、<code>/search?q=</code> 可分享、主题刷新后持久化、移动端菜单可通过背景 / 按钮 / Escape 关闭、320px 下控件仍可用、禁用 JavaScript 时正文仍可读、<code>prefers-reduced-motion</code> 下内容完整、状态页不伪造可用率、浅色深色中英双语下通过 axe 基础无障碍检查。
+
+最后两条和我前面手工做的浏览器测量是同一件事——<strong>只不过 CI 每次提交都做一遍，而我只做了一次</strong>。
+
+CI 的分工是这样的：
+<div class="codehilite"><pre><span></span><code><span class="nl">verify</span><span class="p">:</span><span class="w">  </span><span class="n">npm</span><span class="w"> </span><span class="n">ci</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="n">npm</span><span class="w"> </span><span class="n">run</span><span class="w"> </span><span class="k">check</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="n">npm</span><span class="w"> </span><span class="n">run</span><span class="w"> </span><span class="n">lint</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="n">npm</span><span class="w"> </span><span class="n">test</span><span class="w"> </span><span class="err">→</span><span class="w"> </span><span class="n">npm</span><span class="w"> </span><span class="n">run</span><span class="w"> </span><span class="n">build</span>
+<span class="w">         </span><span class="err">→</span><span class="w"> </span><span class="n">npx</span><span class="w"> </span><span class="n">playwright</span><span class="w"> </span><span class="n">install</span><span class="w"> </span><span class="c1">--with-deps chromium → npm run test:e2e</span>
+<span class="w">         </span><span class="err">→</span><span class="w"> </span><span class="p">(</span><span class="n">失败时上传</span><span class="w"> </span><span class="n">test</span><span class="o">-</span><span class="n">results</span><span class="err">，</span><span class="n">保留</span><span class="w"> </span><span class="mi">7</span><span class="w"> </span><span class="n">天</span><span class="p">)</span>
+<span class="w">         </span><span class="err">→</span><span class="w"> </span><span class="p">(</span><span class="n">main</span><span class="w"> </span><span class="n">分支上传</span><span class="w"> </span><span class="n">dist</span><span class="err">，</span><span class="n">保留</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="n">天</span><span class="p">)</span>
+
+<span class="nl">deploy</span><span class="p">:</span><span class="w">  </span><span class="nl">needs</span><span class="p">:</span><span class="w"> </span><span class="n">verify</span><span class="err">，</span><span class="n">仅</span><span class="w"> </span><span class="n">push</span><span class="o">/</span><span class="n">workflow_dispatch</span><span class="w"> </span><span class="n">且</span><span class="w"> </span><span class="k">ref</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">refs</span><span class="o">/</span><span class="n">heads</span><span class="o">/</span><span class="n">main</span>
+<span class="w">         </span><span class="err">→</span><span class="w"> </span><span class="n">下载</span><span class="w"> </span><span class="n">verify</span><span class="w"> </span><span class="n">产出的</span><span class="w"> </span><span class="n">dist</span><span class="err">（</span><span class="n">不重复构建</span><span class="err">）</span>
+<span class="w">         </span><span class="err">→</span><span class="w"> </span><span class="n">cloudflare</span><span class="o">/</span><span class="n">wrangler</span><span class="o">-</span><span class="k">action</span><span class="nv">@v3</span><span class="w"> </span><span class="n">pages</span><span class="w"> </span><span class="n">deploy</span><span class="w"> </span><span class="n">dist</span>
+</code></pre></div>
+
+
+三个细节值得抄：
+
+<strong>一、<code>deploy</code> 下载 <code>verify</code> 的 <code>dist</code>，不重新构建。</strong> 这样「部署的产物」和「测试过的产物」是同一份。如果 <code>deploy</code> 里再跑一次 <code>npm run build</code>，你测试的是 A，上线的是 B，而这中间的差别可能只是时间戳。
+
+<strong>二、<code>concurrency: ci-${{ github.ref }}</code> 加 <code>cancel-in-progress: true</code>。</strong> 同一分支连续推两次，第一次会被取消。省的是 runner 时间，更重要的是避免「旧的那次先跑完、把新的覆盖掉」。
+
+<strong>三、PR 只测试不部署。</strong> <code>deploy</code> 的 <code>if</code> 里有 <code>github.event_name == 'push' || 'workflow_dispatch'</code>，所以 PR 触发的 <code>verify</code> 跑完之后就结束了。
+
+同步和探测各自有独立的工作流，跟 CI 分开：
+<div class="codehilite"><pre><span></span><code>sync-content.yml   每天 01:43 UTC：npm run sync → 有变化才 commit + push
+                   → 有变化才 build → 有变化才 deploy
+probe-status.yml   每天 01:17 UTC：npm run status:probe → 有变化才 commit + push
+                   → 有变化才 build → 有变化才 deploy
+</code></pre></div>
+
+
+这里的「有变化才做后面的事」是一个关键设计：
+<div class="codehilite"><pre><span></span><code>git<span class="w"> </span>add<span class="w"> </span>--<span class="w"> </span>src/data/github.json<span class="w"> </span>src/data/blog.json<span class="w"> </span>scripts/github-cache.json
+<span class="k">if</span><span class="w"> </span>git<span class="w"> </span>diff<span class="w"> </span>--cached<span class="w"> </span>--quiet<span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;Snapshots unchanged&quot;</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">&quot;changed=false&quot;</span><span class="w"> </span>&gt;&gt;<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$GITHUB_OUTPUT</span><span class="s2">&quot;</span>
+<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">0</span>
+<span class="k">fi</span>
+</code></pre></div>
+
+
+<code>git diff --cached --quiet</code> 在没有暂存差异时返回 0。所以「快照没变」是一个正常退出，不提交、不构建、不部署。
+
+<strong>为什么这很重要？</strong> 因为 Cloudflare Pages 免费版有部署配额。如果每天两次定时任务都无条件部署，一个月就是 60 次部署，而其中大部分部署的产物和上一次<strong>完全相同</strong>。这个判断把它降到「只在数据真的变了的时候部署」。
+
+但这里也有一个必须说清楚的代价：<strong>定时提交会触发 <code>ci.yml</code> 的 <code>verify</code>（因为 push 到 main）</strong>。所以一次「快照有变化」的同步，实际会跑两遍完整的检查链：一遍在同步工作流内部的 <code>npm run build</code>，一遍在 push 触发的 <code>ci.yml</code>。这个重复我没有优化掉，因为它换来的保证是「连定时任务提交的产物也经过完整 E2E」。如果要省，可以把 <code>sync-content.yml</code> 的 commit 加上 <code>[skip ci]</code>，但那等于放弃对快照提交的验证。
+<h2>快照一：GitHub 的白名单</h2>
+
+第一个快照是 GitHub。它的输入端不是一份单独的配置，而是那 30 个项目的 <code>repository</code> 字段：
+<div class="codehilite"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">file</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">files</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">project</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">asRecord</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="k">await</span><span class="w"> </span><span class="nx">readFile</span><span class="p">(</span><span class="nx">resolve</span><span class="p">(</span><span class="nx">directory</span><span class="p">,</span><span class="w"> </span><span class="nx">file</span><span class="p">),</span><span class="w"> </span><span class="s1">&#39;utf8&#39;</span><span class="p">)));</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">repository</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">project</span><span class="o">?</span><span class="p">.</span><span class="nx">repository</span><span class="p">;</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="ow">typeof</span><span class="w"> </span><span class="nx">repository</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="s1">&#39;string&#39;</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">URL</span><span class="p">(</span><span class="nx">repository</span><span class="p">);</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">hostname</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="s1">&#39;github.com&#39;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">url</span><span class="p">.</span><span class="nx">hostname</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="s1">&#39;www.github.com&#39;</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">parts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">url</span><span class="p">.</span><span class="nx">pathname</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="s1">&#39;/&#39;</span><span class="p">).</span><span class="nx">filter</span><span class="p">(</span><span class="nb">Boolean</span><span class="p">);</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">parts</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="mf">2</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">fullName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nx">parts</span><span class="p">[</span><span class="mf">0</span><span class="p">]</span><span class="si">}</span><span class="sb">/</span><span class="si">${</span><span class="nx">parts</span><span class="p">[</span><span class="mf">1</span><span class="p">].</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\.git$/</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">)</span><span class="si">}</span><span class="sb">`</span><span class="p">;</span>
+<span class="w">  </span><span class="c1">// 大小写不敏感去重</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">dedupeKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">fullName</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">();</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">sources</span><span class="p">.</span><span class="nx">has</span><span class="p">(</span><span class="nx">dedupeKey</span><span class="p">))</span><span class="w"> </span><span class="nx">sources</span><span class="p">.</span><span class="nx">set</span><span class="p">(</span><span class="nx">dedupeKey</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">key</span><span class="p">,</span><span class="w"> </span><span class="nx">fullName</span><span class="w"> </span><span class="p">});</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+这段代码看起来平淡，但每一行都在挡一种具体的错误：
+<ul>
+<li><code>hostname</code> 必须是 <code>github.com</code> 或 <code>www.github.com</code>。这挡住了 <code>gitlab.com</code>、<code>gitee.com</code>，也挡住了伪造的 <code>github.com.evil.tld</code>——因为比较的是 <code>hostname</code> 而不是字符串包含。</li>
+<li><code>parts.length !== 2</code> 挡住了 <code>github.com/owner</code>、<code>github.com/owner/repo/tree/main</code>、<code>github.com/owner/repo/issues</code>。只有标准的 <code>owner/repo</code> 才算数。</li>
+<li><code>.git</code> 后缀被剥掉，因为从命令行复制来的地址经常带它。</li>
+<li><code>dedupeKey</code> 用小写，因为 GitHub 的 owner/repo 是大小写不敏感的。同一个仓库在 30 个文件里写两种大小写是很容易发生的事，而重复请求会被 API 计数。</li>
+</ul>
+
+<strong>这里有一个设计上的取舍值得说清楚</strong>：白名单来自内容文件，不是一个单独的 <code>repos.json</code>。好处是不需要维护两份清单——加一个项目就自动加一个仓库同步。坏处是<strong>项目文件写错不会报错，只会静默地少同步一个仓库</strong>。
+
+我的处理是在同步脚本里打日志：任何一个文件解析失败，<code>console.warn('Skipping ${file}: ...')</code>，然后继续。这条日志在 CI 的输出里能看见。它不阻止构建，但也不假装没事。
+
+对每个仓库，请求两件事：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">repositoryResponse</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">requestGitHub</span><span class="p">(</span><span class="sb">`</span><span class="si">${</span><span class="nx">API_ROOT</span><span class="si">}</span><span class="sb">/repos/</span><span class="si">${</span><span class="nx">source</span><span class="p">.</span><span class="nx">fullName</span><span class="si">}</span><span class="sb">`</span><span class="p">,</span><span class="w"> </span><span class="p">...);</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">releaseResponse</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">requestGitHub</span><span class="p">(</span>
+<span class="w">  </span><span class="sb">`</span><span class="si">${</span><span class="nx">API_ROOT</span><span class="si">}</span><span class="sb">/repos/</span><span class="si">${</span><span class="nx">source</span><span class="p">.</span><span class="nx">fullName</span><span class="si">}</span><span class="sb">/releases?per_page=100`</span><span class="p">,</span><span class="w"> </span><span class="p">...</span>
+<span class="p">);</span>
+</code></pre></div>
+
+
+<code>releases?per_page=100</code> 这个细节很关键。不加参数的话，GitHub 默认只返回 30 条 Release。对绝大多数项目来说够用，但这个项目里有一个仓库的 Release 是持续自动打的（后面实测会看到，它一个仓库的响应就占了总量的 74%）。100 是 GitHub 允许的单页上限，所以这是「一次请求拿全」的正确写法。
+<h2>实测：1,215,354 字节到 0 字节</h2>
+
+这是这个项目里我最有把握的一个数字，因为它不依赖任何模拟。
+
+场景：30 个仓库，每个两请求（仓库元数据 + Release 列表），共 60 个请求。第一次不带缓存头（等价于 CI 第一次跑，或者缓存文件丢了），第二次带 <code>If-None-Match</code>。
+<div class="codehilite"><pre><span></span><code>repos=30 requests/run=60 auth=token
+
+<span class="gh">#</span> pass 1 (no etag): 1215354 bytes, 40730 ms total
+<span class="gh">#</span> pass 2 (etag):    0 bytes, 34749 ms total, 60 x 304, 0 x 200
+<span class="gh">#</span> body bytes saved: 1215354 (100.0%)
+
+<span class="gh">#</span> largest bodies pass 1:
+  zhoujungis/halo_music releases: 899814 B, 2584 ms
+  zhoujungis/nanobrowser releases: 22562 B, 559 ms
+  zhoujungis/nanodb releases: 21209 B, 574 ms
+  zhoujungis/z-desktop releases: 21139 B, 608 ms
+  zhoujungis/z-bot releases: 20642 B, 604 ms
+  zhoujungis/nanohermes releases: 16150 B, 589 ms
+</code></pre></div>
+
+
+三个观察：
+
+<strong>第一，响应体的节省是 100%，不是 98%。</strong> 60 个请求全部返回 304，全部零字节。这不是巧合——<code>If-None-Match</code> 命中时，GitHub 返回 304 并且没有 body。我第一次跑这个测量时用的是匿名请求，被限流打成 403，得到了一个「节省 98.5%、0 个 304」的假数据。限流之后每个请求返回的是 560 字节的 403 错误体，看起来像「省了很多」，实际上是全错了。<strong>匿名测出来的缓存命中率没有意义，必须先确认 <code>X-RateLimit-Remaining</code> 还有余量。</strong>
+
+<strong>第二，1.16 MB 里有 74% 来自一个仓库。</strong> <code>halo_music</code> 的 Release 列表是 899,814 字节。这是一个很实际的提醒：如果你的同步脚本对每个仓库用同样的策略，总量会被最活跃的那一个仓库主导。这也解释了为什么 <code>per_page=100</code> 是对的——它把这 900 KB 压成了一请求，而不是十请求。
+
+<strong>第三，往返时间并没有省下来。</strong> 第一次 40,730 ms，第二次 34,749 ms。节省的是 15% 左右的时间，但节省的是 100% 的带宽。原因很简单：304 仍然是一次完整的 HTTP 往返（DNS、TLS、请求、响应头），只是没有 body。<strong>ETag 优化的是带宽和解析开销，不是延迟。</strong>
+
+这个区别在 CI 里的意义是：60 个请求的延迟是串行累加的，所以脚本用 <code>Promise.all</code> 并发。带宽省下来之后，真正的瓶颈变成了「60 个请求的并发窗口」，而不是「1.16 MB 的下载」。
+
+再补一个反面数据：如果关掉 ETag 缓存、每次都全量拉，按当前仓库活跃度，一天一次的定时同步在 30 天里会重复下载大约 36 MB 的完全相同的内容。这个数字不大，但它说明的是同一件事——<strong>缓存不是性能技巧，是「不要重复问同一个问题」的基本礼貌</strong>。
+<h2>同步失败时的三种状态</h2>
+
+ETag 缓存有一个容易被忽略的边界：<strong>收到 304，但你手上没有旧数据</strong>。
+
+这可能发生在：缓存文件被提交了，但快照文件被误删；或者 CI 里 <code>scripts/github-cache.json</code> 恢复了、<code>src/data/github.json</code> 没恢复。这时候如果直接把 304 当成「成功」，你就会得到一个空快照，页面上所有 Release 消失。
+
+脚本显式挡住了这个情况：
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">repositoryResponse</span><span class="p">.</span><span class="nx">notModified</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="nx">previousRepository</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;Received 304 without a previous repository snapshot&#39;</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+抛出去之后被外层的 <code>catch</code> 接住，走兜底逻辑。兜底分三条路径：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">mergeRepositorySnapshot</span><span class="p">(</span><span class="nx">previous</span><span class="p">,</span><span class="w"> </span><span class="nx">source</span><span class="p">,</span><span class="w"> </span><span class="nx">next</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">next</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">next</span><span class="p">;</span><span class="w">              </span><span class="c1">// 成功：用新数据</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">previous</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">copyRepository</span><span class="p">(</span><span class="nx">previous</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;stale&#39;</span><span class="p">);</span><span class="w">  </span><span class="c1">// 有旧数据：标成 stale</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="cm">/* 全 null 字段 */</span><span class="w"> </span><span class="nx">syncStatus</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;unavailable&#39;</span><span class="w"> </span><span class="p">};</span><span class="w">  </span><span class="c1">// 从没成功过：标成 unavailable</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>stale</code> 和 <code>unavailable</code> 的区别非常重要：
+<ul>
+<li><strong><code>stale</code></strong>：我们有数据，但它可能是旧的。页面照常显示 Star 数、Release 版本，但这些数字旁边有一个时间戳（<code>lastSuccessfulAt</code>），你能看出它有多旧。</li>
+<li><strong><code>unavailable</code></strong>：我们从来没有拿到过这个仓库的任何数据。所以 <code>stars: null</code>、<code>forks: null</code>、<code>language: null</code>、<code>latestRelease: null</code>。</li>
+</ul>
+
+<strong>为什么不是 0？</strong> 因为 <code>stars: 0</code> 和 <code>stars: null</code> 在用户眼里是两件完全不同的事。前者说「这个仓库没人 Star」，后者说「我们不知道」。把「不知道」渲染成「零」，就是规则二要禁止的那件事。
+
+这个设计在类型层面也是自洽的：<code>stars: number | null</code>，而不是 <code>number</code>。TypeScript 会强迫你在渲染的时候处理 <code>null</code>。
+
+还有一个细节：<strong>空值不参与排序与聚合</strong>。如果页面上有一个「总 Star 数」，它必须只累加非 null 的值，并且注明「N 个仓库不可用」。否则一个同步失败就会让总数忽然变小，而这个变化看起来像是「有人取消了 Star」。
+<h2>快照二：博客 RSS，只认页面声明的 feed</h2>
+
+第二个快照是博客文章列表。它比 GitHub 简单，但有一个设计选择值得说。
+
+一般做法是硬编码 feed 地址：<code>https://blog.zhoujun.dev/rss.xml</code>。这个项目没有这么做，而是先抓博客首页，再从 HTML 里找 <code>&lt;link rel="alternate"&gt;</code>：
+<div class="codehilite"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">match</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">html</span><span class="p">.</span><span class="nx">matchAll</span><span class="p">(</span><span class="sr">/&lt;link\b[^&gt;]*&gt;/gi</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">attributes</span><span class="o">:</span><span class="w"> </span><span class="kt">Record</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{};</span>
+<span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">attribute</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">match</span><span class="p">[</span><span class="mf">0</span><span class="p">].</span><span class="nx">matchAll</span><span class="p">(</span>
+<span class="w">    </span><span class="sr">/([^\s=/&gt;]+)(?:\s*=\s*(?:&quot;([^&quot;]*)&quot;|&#39;([^&#39;]*)&#39;|([^\s&gt;]+)))?/g</span><span class="p">,</span>
+<span class="w">  </span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">attribute</span><span class="p">[</span><span class="mf">1</span><span class="p">]</span><span class="o">?</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">name</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">name</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="s1">&#39;link&#39;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nx">attributes</span><span class="p">[</span><span class="nx">name</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">attribute</span><span class="p">[</span><span class="mf">2</span><span class="p">]</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">attribute</span><span class="p">[</span><span class="mf">3</span><span class="p">]</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">attribute</span><span class="p">[</span><span class="mf">4</span><span class="p">]</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">rel</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">attributes</span><span class="p">.</span><span class="nx">rel</span><span class="o">?</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">().</span><span class="nx">split</span><span class="p">(</span><span class="sr">/\s+/</span><span class="p">)</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="p">[];</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="kr">type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">attributes</span><span class="p">.</span><span class="kr">type</span><span class="o">?</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">().</span><span class="nx">split</span><span class="p">(</span><span class="s1">&#39;;&#39;</span><span class="p">)[</span><span class="mf">0</span><span class="p">].</span><span class="nx">trim</span><span class="p">();</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">rel</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="s1">&#39;alternate&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="kr">type</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">FEED_TYPES</span><span class="p">.</span><span class="nx">has</span><span class="p">(</span><span class="kr">type</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">attributes</span><span class="p">.</span><span class="nx">href</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+<span class="w">  </span><span class="p">...</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>FEED_TYPES</code> 是 <code>application/rss+xml</code> 和 <code>application/atom+xml</code>。
+
+这么写有三个好处：
+
+<strong>第一，RSS 和 Atom 都能接。</strong> 博客后来换过一次 feed 格式，这个脚本不用改。
+
+<strong>第二，<code>rel</code> 用 <code>split(/\s+/)</code> 而不是等值比较。</strong> <code>&lt;link rel="alternate stylesheet"&gt;</code> 这种多值写法也能正确处理。用 <code>rel === 'alternate'</code> 会漏掉。
+
+<strong>第三，<code>type</code> 切掉 <code>; charset=utf-8</code> 再比较。</strong> 这是最容易踩的一个坑：<code>application/rss+xml; charset=utf-8</code> 和 <code>application/rss+xml</code> 在字符串比较里不相等，但在 MIME 语义里是同一个类型。
+
+然后是一个「多候选」循环：找到的每个 feed 地址都试一遍，任何一个成功就写快照：
+<div class="codehilite"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">candidate</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">candidates</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">feed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">fetchText</span><span class="p">(</span><span class="nx">candidate</span><span class="p">);</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">posts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">parseFeed</span><span class="p">(</span><span class="nx">feed</span><span class="p">.</span><span class="nx">text</span><span class="p">,</span><span class="w"> </span><span class="nx">feed</span><span class="p">.</span><span class="nx">url</span><span class="p">);</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="nx">writeFile</span><span class="p">(</span><span class="nx">OUTPUT_PATH</span><span class="p">,</span><span class="w"> </span><span class="sb">`</span><span class="si">${</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">stringify</span><span class="p">(</span><span class="nx">snapshot</span><span class="p">,</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="mf">2</span><span class="p">)</span><span class="si">}</span><span class="sb">\n`</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;utf8&#39;</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">snapshot</span><span class="p">;</span>
+<span class="w">  </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="nx">error</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">lastError</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">error</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="ne">Error</span><span class="p">;</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<strong>为什么不是「抓第一个」？</strong> 因为首页上可能同时声明多个 feed（全站 feed、分类 feed、评论 feed）。顺序不确定，而且第一个不一定能用。全试一遍的成本是几个请求，换来的是「不会因为一个坏链接就整个同步失败」。
+
+摘要的处理也值得看一眼：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">normalizeSummary</span><span class="p">(</span><span class="nx">value</span><span class="o">:</span><span class="w"> </span><span class="kt">unknown</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">withoutBlocks</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">textValue</span><span class="p">(</span><span class="nx">value</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/&lt;script\b[^&gt;]*&gt;[\s\S]*?&lt;\/script&gt;/gi</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39; &#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/&lt;style\b[^&gt;]*&gt;[\s\S]*?&lt;\/style&gt;/gi</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39; &#39;</span><span class="p">);</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">decodeEntities</span><span class="p">(</span><span class="nx">withoutBlocks</span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/&lt;[^&gt;]+&gt;/g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39; &#39;</span><span class="p">))</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/\s+/g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39; &#39;</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">trim</span><span class="p">();</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+顺序是：先去 <code>&lt;script&gt;</code> 和 <code>&lt;style&gt;</code>（<strong>包括它们的内容</strong>），再去所有标签，再解码实体，最后压缩空白。
+
+先删 <code>&lt;script&gt;</code>/<code>&lt;style&gt;</code> 的内容而不是只删标签，是因为 feed 里的 <code>content:encoded</code> 经常带着内联脚本和样式表——如果只剥标签，脚本源码会变成正文的一部分，然后在门户的搜索结果里出现一堆 <code>function(){...}</code>。
+
+这一条在单元测试里是有断言的：<code>tests/unit/snapshots.test.ts</code> 检查「摘要去标签、去脚本、解码实体」。
+<h2>快照三：状态探测与重定向白名单</h2>
+
+第三个快照是服务状态。它比前两个危险，因为<strong>它在主动发请求</strong>，而且请求的是自己控制之外的服务。
+
+配置是一份白名单：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">const</span><span class="w"> </span><span class="nx">services</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;blog&#39;</span><span class="p">,</span><span class="w">        </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Blog&#39;</span><span class="p">,</span><span class="w">          </span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;https://blog.zhoujun.dev&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;music&#39;</span><span class="p">,</span><span class="w">       </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Music&#39;</span><span class="p">,</span><span class="w">         </span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;https://music.zhoujun.dev/&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;routewise&#39;</span><span class="p">,</span><span class="w">   </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Routewise&#39;</span><span class="p">,</span><span class="w">     </span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;https://routewise-ai.pages.dev/&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;happy-games&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Happy Games&#39;</span><span class="p">,</span><span class="w">   </span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;https://happy-games.pages.dev/&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;block-world&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Block World 3D&#39;</span><span class="p">,</span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;https://block-world-3d.pages.dev/&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;echo-space&#39;</span><span class="p">,</span><span class="w">  </span><span class="nx">name</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Echo Space&#39;</span><span class="p">,</span><span class="w">    </span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;https://echo-space-run.pages.dev/&#39;</span><span class="w"> </span><span class="p">},</span>
+<span class="p">]</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="kd">const</span><span class="w"> </span><span class="nx">satisfies</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="nx">ServiceDefinition</span><span class="p">[];</span>
+</code></pre></div>
+
+
+<code>as const satisfies</code> 这个写法的用处是：<code>id</code> 和 <code>url</code> 都保持字面量类型（<code>'blog'</code> 而不是 <code>string</code>），同时仍然受 <code>ServiceDefinition</code> 的形状约束。前者让 <code>ALLOWED_ORIGINS</code> 能被精确推导，后者让「少写一个 <code>url</code> 字段」在编译期就报错。
+
+真正的防线在 <code>getWithLimitedRedirects</code>：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">nextUrl</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">URL</span><span class="p">(</span><span class="nx">location</span><span class="p">,</span><span class="w"> </span><span class="nx">currentUrl</span><span class="p">);</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">nextUrl</span><span class="p">.</span><span class="nx">protocol</span><span class="w"> </span><span class="o">!==</span><span class="w"> </span><span class="s1">&#39;https:&#39;</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="nx">ALLOWED_ORIGINS</span><span class="p">.</span><span class="nx">has</span><span class="p">(</span><span class="nx">nextUrl</span><span class="p">.</span><span class="nx">origin</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;Redirect outside service whitelist&#39;</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+这段代码要挡的是一个具体的攻击：<strong>你的服务返回 302，跳到别人家</strong>。
+
+如果探测脚本跟随重定向，那么「我探测的是自己的博客」，实际可能变成「我探测的是攻击者选定的任意 URL」。把它写成一个 SSRF 的玩具是很容易的事：攻击者只要让 <code>blog.zhoujun.dev</code> 返回一个 302 到内网地址，探测脚本就会替他发那个请求。
+
+所以这里有四层约束叠在一起：
+<ol>
+<li><code>redirect: 'manual'</code> —— 不自动跟随，自己处理。</li>
+<li>每一步都检查 <code>protocol === 'https:'</code> —— 挡住降级到 http。</li>
+<li>每一步都检查 <code>origin</code> 在白名单里 —— 挡住跳到外部域名。</li>
+<li>最多 5 次 —— 挡住重定向环。</li>
+</ol>
+
+而且 <code>await cancelBody(response)</code> 在每次丢弃重定向响应之前都被调用：
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">cancelBody</span><span class="p">(</span><span class="nx">response</span><span class="o">:</span><span class="w"> </span><span class="kt">Response</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="nb">Promise</span><span class="o">&lt;</span><span class="ow">void</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">await</span><span class="w"> </span><span class="nx">response</span><span class="p">.</span><span class="nx">body</span><span class="o">?</span><span class="p">.</span><span class="nx">cancel</span><span class="p">().</span><span class="k">catch</span><span class="p">(()</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="kc">undefined</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+不 cancel 的话，未读完的响应体会一直占着连接，探测六个服务、每个可能有五次重定向，很快就堆出一批僵尸连接。
+
+超时是 <code>AbortController</code> 加 10 秒：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">controller</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nx">AbortController</span><span class="p">();</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">setTimeout</span><span class="p">(()</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">controller</span><span class="p">.</span><span class="nx">abort</span><span class="p">(),</span><span class="w"> </span><span class="nx">TIMEOUT_MS</span><span class="p">);</span>
+</code></pre></div>
+
+
+这里有一个容易写错的地方：<code>finally</code> 里必须 <code>clearTimeout(timeout)</code>。否则即使请求提前完成，定时器仍然活着，Node 进程会一直等到它触发才退出——探测脚本看起来「跑完了」，实际进程挂在那里。
+<h2>为什么状态页敢写「数据收集中」</h2>
+
+这是整个项目里我最喜欢的一个设计，因为它是一次「拒绝做一个更好看的页面」的决定。
+
+探测结果是三档：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">classifyStatus</span><span class="p">(</span><span class="nx">responseOk</span><span class="p">,</span><span class="w"> </span><span class="nx">responseMs</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">responseOk</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s1">&#39;unknown&#39;</span><span class="p">;</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">responseOk</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s1">&#39;outage&#39;</span><span class="p">;</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">responseMs</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s1">&#39;unknown&#39;</span><span class="p">;</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">responseMs</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">3000</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;degraded&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;operational&#39;</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>3000 ms</code> 这个阈值不是拍出来的：一个静态页面在 Cloudflare 边缘的 TTFB 通常在几十毫秒到几百毫秒，3 秒已经是「有明显等待感」的量级。
+
+然后页面对这些原始数据做三件事：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">isStale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="o">!</span><span class="nb">Number</span><span class="p">.</span><span class="nb">isFinite</span><span class="p">(</span><span class="nx">checkedAt</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">now</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nx">checkedAt</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="nx">STALE_AFTER_MS</span><span class="p">;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">isStale</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;unknown&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="nx">service</span><span class="p">.</span><span class="nx">status</span><span class="p">;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">hasFullWindow</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">history</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">1</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">last</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nx">first</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="nx">FULL_WINDOW_MIN_SPAN_MS</span><span class="p">;</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">available</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">history</span><span class="p">.</span><span class="nx">filter</span><span class="p">(</span>
+<span class="w">  </span><span class="p">(</span><span class="nx">check</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">check</span><span class="p">.</span><span class="nx">status</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;operational&#39;</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">check</span><span class="p">.</span><span class="nx">status</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;degraded&#39;</span><span class="p">,</span>
+<span class="p">).</span><span class="nx">length</span><span class="p">;</span>
+<span class="k">return</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">status</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">availability</span><span class="o">:</span><span class="w"> </span><span class="kt">hasFullWindow</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="p">(</span><span class="nx">available</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="nx">history</span><span class="p">.</span><span class="nx">length</span><span class="p">)</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="nx">100</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="kt">null</span><span class="p">,</span>
+<span class="w">  </span><span class="p">...</span>
+<span class="p">};</span>
+</code></pre></div>
+
+
+三个常量：<code>STALE_AFTER_MS = 26 小时</code>、<code>FULL_WINDOW_MIN_SPAN_MS = 5 天</code>、<code>OBSERVATION_WINDOW_MS = 7 天</code>。
+
+于是有三种情况，页面必须显示不同的东西：
+
+<strong>情况一：样本太旧。</strong> 探测任务挂了 26 小时以上，最后一次记录看起来还是 <code>operational</code>，但它已经不能代表现在。所以状态被强制改写成 <code>unknown</code>，<code>responseMs</code> 也置为 <code>null</code>。<strong>不显示一个可能是错的绿灯。</strong>
+
+<strong>情况二：历史跨度不够。</strong> 有 10 条样本，但全在最近 2 小时里。这时候算「可用率」是没意义的——2 小时里 100% 可用，不代表任何东西。所以 <code>availability</code> 是 <code>null</code>，页面显示「数据收集中」。5 天是门槛，7 天是窗口。
+
+<strong>情况三：<code>degraded</code> 算不算可用？</strong> 算。<code>operational</code> 和 <code>degraded</code> 都计入可用样本。这是一个明确的口径选择：<strong>「慢」是可用的一种，「挂」才是不可用</strong>。如果只算 <code>operational</code>，一次 3.1 秒的抖动就会让可用率掉一截，而用户其实拿到了页面。
+
+这个页面的实际状态，按当前快照：
+<div class="codehilite"><pre><span></span><code>services=6
+  blog        status=operational checks=1 span=partial availability=null (collecting)
+  music       status=operational checks=1 span=partial availability=null (collecting)
+  routewise   status=operational checks=1 span=partial availability=null (collecting)
+  happy-games status=operational checks=1 span=partial availability=null (collecting)
+  block-world status=operational checks=1 span=partial availability=null (collecting)
+  echo-space  status=operational checks=1 span=partial availability=null (collecting)
+</code></pre></div>
+
+
+六个服务都是 <code>operational</code>（刚刚探测的），但每个只有 1 条样本，跨度 0 小时。所以<strong>可用率一个都不显示，全部是「数据收集中」</strong>。
+
+这才是诚实的做法。如果我按「1 条样本，全部 operational」算一个 100%，页面会看起来很漂亮，但那个数字没有任何信息量——它只是「我们探测了一次，那次成功了」。
+
+顺带说一个实现上必须注意的点：<strong>历史裁剪</strong>。
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">pruneHistory</span><span class="p">(</span><span class="nx">history</span><span class="p">,</span><span class="w"> </span><span class="nx">now</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Date</span><span class="p">())</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">now</span><span class="p">.</span><span class="nx">getTime</span><span class="p">();</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">end</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nx">ROLLING_WINDOW_MS</span><span class="p">;</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">history</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">filter</span><span class="p">((</span><span class="nx">check</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="kd">const</span><span class="w"> </span><span class="nx">checkedAt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nb">Date</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">check</span><span class="p">.</span><span class="nx">checkedAt</span><span class="p">);</span>
+<span class="w">      </span><span class="k">return</span><span class="w"> </span><span class="nb">Number</span><span class="p">.</span><span class="nb">isFinite</span><span class="p">(</span><span class="nx">checkedAt</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">checkedAt</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="nx">start</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">checkedAt</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="nx">end</span><span class="p">;</span>
+<span class="w">    </span><span class="p">})</span>
+</code></pre></div>
+
+
+注意 <code>checkedAt &lt;= end</code> 这一半。如果不检查上界，一条时间在未来的脏数据（时钟回拨、时区写错）会永远留在窗口里，而且会把「跨度」算得很大，直接让 <code>hasFullWindow</code> 变成 <code>true</code>。<strong>窗口是一个双向区间，不是「大于起点」这么简单。</strong>
+<h2>检索第一层：中文从来不是一个「词」</h2>
+
+中文站内搜索最容易犯的错，是把空格分词那套直觉搬过来。
+
+英文是 <code>the quick brown fox</code>，按空格切就是词。中文是「桌面浏览器」，中间没有空格——那么它应该是一个词，还是三个词？
+
+MiniSearch 默认的分词器按空白和标点切。对「桌面浏览器」来说，它切出来的是<strong>一个</strong> token：<code>桌面浏览器</code>。于是索引里只有这整个字符串。
+
+后果是：你搜「浏览器」，命中 0 条。因为你索引的是 <code>桌面浏览器</code>，查询的是 <code>浏览器</code>，没有前缀关系（前缀是「桌面浏…」），前缀匹配救不了它。
+
+这就是整词索引的根本问题：<strong>它要求用户输入的字符串，恰好是索引时记住的那个完整字符串</strong>。
+
+这个项目的处理是双轨：
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">expandCjk</span><span class="p">(</span><span class="nx">token</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">token</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mf">2</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="p">[</span><span class="nx">token</span><span class="p">];</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">grams</span><span class="w"> </span><span class="o">=</span>
+<span class="w">    </span><span class="nx">token</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="mf">2</span>
+<span class="w">      </span><span class="o">?</span><span class="w"> </span><span class="p">[</span><span class="nx">token</span><span class="p">]</span>
+<span class="w">      </span><span class="o">:</span><span class="w"> </span><span class="nb">Array</span><span class="p">.</span><span class="kr">from</span><span class="p">({</span><span class="w"> </span><span class="nx">length</span><span class="o">:</span><span class="w"> </span><span class="kt">token.length</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mf">1</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="p">(</span><span class="nx">_</span><span class="p">,</span><span class="w"> </span><span class="nx">i</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">token</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="nx">i</span><span class="p">,</span><span class="w"> </span><span class="nx">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mf">2</span><span class="p">));</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">[</span><span class="nx">token</span><span class="p">,</span><span class="w"> </span><span class="p">...</span><span class="nx">grams</span><span class="p">];</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+一个中文串同时产出<strong>整串</strong>和<strong>所有二元组</strong>：
+<div class="codehilite"><pre><span></span><code><span class="err">桌面浏览器</span><span class="w"> </span><span class="p">(</span><span class="mi">5</span><span class="w"> </span><span class="n">chars</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="mi">5</span><span class="w"> </span><span class="n">tokens</span><span class="o">:</span><span class="w"> </span><span class="err">桌面浏览器</span><span class="w"> </span><span class="err">桌面</span><span class="w"> </span><span class="err">面浏</span><span class="w"> </span><span class="err">浏览</span><span class="w"> </span><span class="err">览器</span>
+<span class="err">知识库</span><span class="w">     </span><span class="p">(</span><span class="mi">3</span><span class="w"> </span><span class="n">chars</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="n">tokens</span><span class="o">:</span><span class="w"> </span><span class="err">知识库</span><span class="w"> </span><span class="err">知识</span><span class="w"> </span><span class="err">识库</span>
+<span class="err">音乐</span><span class="w">       </span><span class="p">(</span><span class="mi">2</span><span class="w"> </span><span class="n">chars</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="n">tokens</span><span class="o">:</span><span class="w"> </span><span class="err">音乐</span>
+<span class="err">块状世界</span><span class="w">   </span><span class="p">(</span><span class="mi">4</span><span class="w"> </span><span class="n">chars</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="mi">4</span><span class="w"> </span><span class="n">tokens</span><span class="o">:</span><span class="w"> </span><span class="err">块状世界</span><span class="w"> </span><span class="err">块状</span><span class="w"> </span><span class="err">状世</span><span class="w"> </span><span class="err">世界</span>
+<span class="err">看板娘</span><span class="w">     </span><span class="p">(</span><span class="mi">3</span><span class="w"> </span><span class="n">chars</span><span class="p">)</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="n">tokens</span><span class="o">:</span><span class="w"> </span><span class="err">看板娘</span><span class="w"> </span><span class="err">看板</span><span class="w"> </span><span class="err">板娘</span>
+</code></pre></div>
+
+
+几个细节值得注意：
+
+<strong>长度 2 的串不产生二元组</strong>，因为它自己就是。所以「音乐」只有一个 token，而不是两个。
+
+<strong>二元组是按字符滑动的，不按词。</strong>「桌面浏览器」的二元组是「桌面」「面浏」「浏览」「览器」。其中「面浏」不是一个词，这是二元组方案的固有代价——它用一部分噪音换召回。但注意「浏览」和「览器」是两个真实有用的片段：搜「浏览」能命中，搜「览器」也能命中。
+
+<strong>查询侧也要展开</strong>，而且展开逻辑是独立的：
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">queryTokenize</span><span class="p">(</span><span class="nx">text</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">tokens</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">text</span><span class="p">.</span><span class="nx">match</span><span class="p">(</span><span class="nx">tokenPattern</span><span class="p">)</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="p">[];</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">...</span><span class="ow">new</span><span class="w"> </span><span class="nb">Set</span><span class="p">(</span>
+<span class="w">      </span><span class="nx">tokens</span><span class="p">.</span><span class="nx">flatMap</span><span class="p">((</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span>
+<span class="w">        </span><span class="o">/^</span><span class="p">[</span><span class="nx">\u3400</span><span class="o">-</span><span class="nx">\u9fff</span><span class="p">]</span><span class="o">+</span><span class="nx">$</span><span class="o">/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">expandCjk</span><span class="p">(</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">token</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">()],</span>
+<span class="w">      </span><span class="p">),</span>
+<span class="w">    </span><span class="p">),</span>
+<span class="w">  </span><span class="p">];</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+中文查询展开成整串 + 二元组，英文查询<strong>保持完整</strong>（<code>token.toLowerCase()</code>）。这个不对称是故意的，下一节讲。
+
+<code>[\u3400-\u9fff]</code> 这个范围也值得说一句。它不是只有「CJK 统一表意文字」（<code>\u4e00-\u9fff</code>），还包含了扩展 A 区（<code>\u3400-\u4dbf</code>）。生僻字、部分方言用字在扩展 A 区里。用 <code>\u4e00-\u9fff</code> 会让它们掉进「英文分支」，变成一个完整的 token，然后又搜不到。
+<h2>实测：整词 3/12，二元组 11/12</h2>
+
+我做了三套分词策略的对照，用同一批 52 个文档、同一批 12 条中文查询、同一份人工标注的期望结果。
+
+三套策略：
+<ul>
+<li><strong>A. shipped</strong>：整串 + 二元组 + 门控模糊（就是上面的实现）</li>
+<li><strong>B. bigram</strong>：只用二元组，不要整串</li>
+<li><strong>C. whole</strong>：只用整串，不要二元组（「朴素国际化」写法）</li>
+</ul>
+
+12 条查询的期望结果是按内容人工标注的，不是按「哪个分词器返回了什么」反推的。比如「桌面浏览器」应该命中 <code>nanobrowser</code> 和 <code>z-desktop</code>；「日志分析」应该命中 <code>bigboom</code> 和 <code>serial-log-agent</code>。
+<div class="codehilite"><pre><span></span><code>┌─────────┬───────────┬───────────┬────────┬─────────┬─────────┬───────────────┬─────────────┐
+│ (index) │ mode      │ fuzzyMode │ hitAt1 │ hitAt5  │ mrr     │ noisePerQuery │ avgReturned │
+├─────────┼───────────┼───────────┼────────┼─────────┼─────────┼───────────────┼─────────────┤
+│ 0       │ &#39;shipped&#39; │ &#39;gated&#39;   │ &#39;9/12&#39; │ &#39;11/12&#39; │ &#39;0.833&#39; │ &#39;1.83&#39;        │ &#39;3.2&#39;       │
+│ 1       │ &#39;shipped&#39; │ &#39;always&#39;  │ &#39;9/12&#39; │ &#39;11/12&#39; │ &#39;0.833&#39; │ &#39;1.83&#39;        │ &#39;3.2&#39;       │
+│ 2       │ &#39;shipped&#39; │ &#39;off&#39;     │ &#39;9/12&#39; │ &#39;11/12&#39; │ &#39;0.833&#39; │ &#39;1.83&#39;        │ &#39;3.2&#39;       │
+│ 3       │ &#39;bigram&#39;  │ &#39;gated&#39;   │ &#39;9/12&#39; │ &#39;11/12&#39; │ &#39;0.833&#39; │ &#39;1.83&#39;        │ &#39;3.2&#39;       │
+│ 4       │ &#39;bigram&#39;  │ &#39;always&#39;  │ &#39;9/12&#39; │ &#39;11/12&#39; │ &#39;0.833&#39; │ &#39;1.83&#39;        │ &#39;3.2&#39;       │
+│ 5       │ &#39;bigram&#39;  │ &#39;off&#39;     │ &#39;9/12&#39; │ &#39;11/12&#39; │ &#39;0.833&#39; │ &#39;1.83&#39;        │ &#39;3.2&#39;       │
+│ 6       │ &#39;whole&#39;   │ &#39;gated&#39;   │ &#39;3/12&#39; │ &#39;3/12&#39;  │ &#39;0.250&#39; │ &#39;0.00&#39;        │ &#39;0.3&#39;       │
+│ 7       │ &#39;whole&#39;   │ &#39;always&#39;  │ &#39;3/12&#39; │ &#39;3/12&#39;  │ &#39;0.250&#39; │ &#39;0.00&#39;        │ &#39;0.3&#39;       │
+│ 8       │ &#39;whole&#39;   │ &#39;off&#39;     │ &#39;3/12&#39; │ &#39;3/12&#39;  │ &#39;0.250&#39; │ &#39;0.00&#39;        │ &#39;0.3&#39;       │
+└─────────┴───────────┴───────────┴────────┴─────────┴─────────┴───────────────┴─────────────┘
+</code></pre></div>
+
+
+四个可以读出来的结论：
+
+<strong>一、整词索引的召回是灾难性的。</strong> <code>3/12</code> 首位命中、<code>3/12</code> 前五命中、MRR 0.250。也就是说 12 条查询里有 9 条，前五条结果里<strong>一条相关的都没有</strong>。<code>avgReturned 0.3</code> 说明大多数查询干脆返回空。
+
+<strong>二、加二元组把前五命中从 3 条抬到 11 条。</strong> 唯一没命中的那条是「番茄钟」——这个查询的期望结果是 <code>kaoyan-workbench</code>，而那个项目的描述里写的是「专注」「白噪音」，没有「番茄钟」三个字。这不是分词问题，是<strong>内容里没有这个词</strong>，任何分词器都救不了。这条查询反而是个有用的提醒：<strong>检索的上限是内容，不是算法。</strong>
+
+<strong>三、shipped 和 bigram 完全一样。</strong> 这是一个诚实的负面结果：在这个数据集上，保留「整串」这个 token <strong>没有带来任何收益</strong>。原因很直接——整串 token 只有在用户输入完整字符串时才命中，而这种情况下二元组也一定命中（因为二元组是整串的子串，MiniSearch 的前缀匹配和 <code>AND</code> 逻辑会同时满足）。所以整串是一个冗余 token。
+
+那为什么还留着？因为它对<strong>高亮</strong>有用（下一节讲），而且在只有 2 个字符的中文串上它就是唯一 token。留着它的成本是索引体积多 13%——这笔账在最后一节算。
+
+<strong>四、噪音比 1.83。</strong> 每条查询平均返回 3.2 个结果，其中 1.83 个不是标注的相关结果。这个数字看起来不低，但要放到上下文里看：<code>avgReturned 3.2</code> 意味着结果列表本来就很短，不存在「翻三页都找不到」的情况。相比之下 <code>whole</code> 的 <code>0.00</code> 噪音一点都不值得骄傲——它平均只返回 0.3 个结果，噪音低是因为它几乎什么都不返回。
+
+<strong>零结果和零噪音是两件完全不同的事</strong>，这个区别在检索评测里最容易被混淆。
+<h2>检索第二层：复合标识符不许扩散</h2>
+
+英文侧的问题是相反的：切得太碎。
+
+<code>NanoBrowser</code> 如果按「所有大写字母切」处理，会得到 <code>nano</code> 和 <code>browser</code>。这对索引是好事——搜 <code>browser</code> 应该能找到它。但对查询是灾难：
+<div class="codehilite"><pre><span></span><code><span class="c1">// Queries keep compound identifiers intact so &quot;NanoBrowser&quot; does not also</span>
+<span class="c1">// match every unrelated &quot;Nano&quot; project; the index still stores the parts.</span>
+</code></pre></div>
+
+
+所以索引和查询用了两个不同的分词器：
+
+<strong>索引侧</strong>（<code>expandToken</code>）拆开：
+<div class="codehilite"><pre><span></span><code><span class="kd">const</span><span class="w"> </span><span class="nx">camel</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">token</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/([a-z0-9])([A-Z])/g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;$1 $2&#39;</span><span class="p">)</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="sr">/([A-Z]+)([A-Z][a-z])/g</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;$1 $2&#39;</span><span class="p">);</span>
+<span class="kd">const</span><span class="w"> </span><span class="nx">parts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">camel</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="nx">compoundPattern</span><span class="p">)</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">())</span>
+<span class="w">  </span><span class="p">.</span><span class="nx">filter</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mf">2</span><span class="p">);</span>
+<span class="k">return</span><span class="w"> </span><span class="p">[</span><span class="nx">lower</span><span class="p">,</span><span class="w"> </span><span class="p">...</span><span class="nx">parts</span><span class="p">];</span>
+</code></pre></div>
+
+
+实测：
+<div class="codehilite"><pre><span></span><code><span class="n">NanoBrowser</span><span class="w">      </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">[</span><span class="s">&quot;nanobrowser&quot;</span><span class="p">,</span><span class="s">&quot;nano&quot;</span><span class="p">,</span><span class="s">&quot;browser&quot;</span><span class="p">]</span>
+<span class="n">block_world_3d</span><span class="w">   </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">[</span><span class="s">&quot;block_world_3d&quot;</span><span class="p">,</span><span class="s">&quot;block&quot;</span><span class="p">,</span><span class="s">&quot;world&quot;</span><span class="p">,</span><span class="s">&quot;3d&quot;</span><span class="p">]</span>
+<span class="n">WebView2</span><span class="w">         </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">[</span><span class="s">&quot;webview2&quot;</span><span class="p">,</span><span class="s">&quot;web&quot;</span><span class="p">,</span><span class="s">&quot;view2&quot;</span><span class="p">]</span>
+<span class="n">Cloudflare</span><span class="w"> </span><span class="n">Workers</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">[</span><span class="s">&quot;cloudflare&quot;</span><span class="p">,</span><span class="s">&quot;workers&quot;</span><span class="p">]</span>
+<span class="n">MCP</span><span class="w">              </span><span class="o">-&gt;</span><span class="w"> </span><span class="p">[</span><span class="s">&quot;mcp&quot;</span><span class="p">]</span>
+</code></pre></div>
+
+
+两个正则的分工是标准的驼峰拆分：
+<ul>
+<li><code>([a-z0-9])([A-Z])</code> → 在小写/数字和大写之间断开。<code>nanoBrowser</code> → <code>nano Browser</code>。</li>
+<li><code>([A-Z]+)([A-Z][a-z])</code> → 在连续大写和「大写+小写」之间断开。<code>HTTPServer</code> → <code>HTTP Server</code>。没有这一条，<code>HTTPServer</code> 会变成 <code>HTTPServer</code> 一整块。</li>
+</ul>
+
+<code>filter((part) =&gt; part.length &gt;= 2)</code> 过滤掉单字符片段。<code>block_world_3d</code> 的 <code>d</code> 不是有用的检索词。
+
+<strong>查询侧</strong>（<code>queryTokenize</code>）不拆：
+<div class="codehilite"><pre><span></span><code><span class="nx">tokens</span><span class="p">.</span><span class="nx">flatMap</span><span class="p">((</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span>
+<span class="w">  </span><span class="o">/^</span><span class="p">[</span><span class="nx">\u3400</span><span class="o">-</span><span class="nx">\u9fff</span><span class="p">]</span><span class="o">+</span><span class="nx">$</span><span class="o">/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">expandCjk</span><span class="p">(</span><span class="nx">token</span><span class="p">)</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">token</span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">()],</span>
+<span class="p">)</span>
+</code></pre></div>
+
+
+英文查询保持原样（只小写）。于是：
+<div class="codehilite"><pre><span></span><code><span class="n">query</span><span class="w"> </span><span class="s">&quot;NanoBrowser&quot;</span><span class="w"> </span><span class="o">-&gt;</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="n">hits</span><span class="o">:</span><span class="w"> </span><span class="n">NanoBrowser</span><span class="p">,</span><span class="w"> </span><span class="n">zhoujungis</span><span class="o">/</span><span class="n">NanoBrowser</span><span class="w"> </span><span class="n">v0</span><span class="mf">.0.4</span>
+</code></pre></div>
+
+
+只有两条：项目本身，和一个 Release 条目。如果查询也被拆成 <code>nano</code> + <code>browser</code>，结果会扩散到所有 <code>Nano*</code> 项目——这个仓库里有 6 个标题以 <code>Nano</code> 开头（NanoAPI / NanoBrowser / NanoDB / NanoHermes / NanoQA / NanoSSH）。
+
+<strong>这是一个「索引负责召回，查询负责精度」的分工。</strong> 索引里存冗余的片段，是为了让「搜 browser」能召回到 <code>NanoBrowser</code>；查询不拆，是为了让「搜 NanoBrowser」精确命中那一个。
+
+<code>compoundPattern</code> 是 <code>[\s_+.#-]+</code>，也值得记一下：连字符、下划线、加号、点号、井号都当作分隔符。于是 <code>z-os</code>、<code>block_world_3d</code>、<code>c++</code>、<code>node.js</code>、<code>#hashtag</code> 都能拆出有效片段。
+<h2>检索第三层：模糊匹配要设门槛</h2>
+
+MiniSearch 的 <code>fuzzy</code> 参数会给每个词算编辑距离。设成 <code>0.2</code> 表示允许约 20% 的编辑距离。
+
+问题在于：<strong>编辑距离对短词来说非常宽松</strong>。
+
+<code>rust</code> 是 4 个字符，20% 编辑距离允许 0 到 1 次编辑。于是 <code>rust</code> 会命中 <code>rest</code>、<code>rush</code>、<code>dust</code>、<code>must</code>。而 <code>rest</code> 在这个仓库里是有意义的词——<code>Django REST Framework</code> 出现在两个项目的技术栈里。
+
+这个项目只对长词开放模糊：
+<div class="codehilite"><pre><span></span><code><span class="kd">function</span><span class="w"> </span><span class="nx">fuzzyForTerm</span><span class="p">(</span><span class="nx">term</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="kt">number</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="kc">false</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="sr">/^[a-z0-9]+$/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">term</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">term</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mf">6</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="nx">0.2</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+三个条件缺一不可：
+
+<strong><code>/^[a-z0-9]+$/</code> 只对纯小写字母数字生效。</strong> 中文不参与——中文的「编辑距离」没有意义（一个字差一个偏旁就是另一个字），对中文做模糊匹配只会制造误命中。带连字符或点号的标识符也不参与，因为它们的结构信息比字符相似度更重要。
+
+<strong><code>length &gt;= 6</code> 是门槛。</strong> 6 个字符允许 1 次编辑，是「拼错一个字母」的量级；4 个字符允许 1 次编辑，是「完全不同的词」的量级。
+
+这条规则是读代码看出来的，但值得实测验证它到底值不值。
+<h2>实测：拼写错误救回 2/4，短词噪音 0 对 14</h2>
+
+我测了三种模糊策略：门控（当前实现）、永远开 <code>0.2</code>、完全关闭。
+
+查询分两类：4 个拼写错误（应该被救回），3 个短词（是真实词，不应该被模糊扩大到假命中）。
+
+测的是「<strong>只因为模糊才出现的结果数</strong>」——用「关闭模糊」的结果集做基线，减去它。这个口径很重要，因为 <code>rust</code> 本来就该命中 Rust 项目，那个命中不是噪音。
+<div class="codehilite"><pre><span></span><code>┌─────────┬───────────────┬──────────────┬───────────┬───────┬────────┬─────────────────┬─────────────┬──────────────┐
+│ (index) │ query         │ kind         │ fuzzy=off │ gated │ always │ gated recovered │ gated +only │ always +only │
+├─────────┼───────────────┼──────────────┼───────────┼───────┼────────┼─────────────────┼─────────────┼──────────────┤
+│ 0       │ &#39;nanobrwoser&#39; │ &#39;typo&#39;       │ 0         │ 2     │ 2      │ &#39;true&#39;          │ 2           │ 2            │
+│ 1       │ &#39;clodflare&#39;   │ &#39;typo&#39;       │ 0         │ 7     │ 7      │ &#39;true&#39;          │ 7           │ 7            │
+│ 2       │ &#39;tauir&#39;       │ &#39;typo&#39;       │ 0         │ 0     │ 0      │ &#39;false&#39;         │ 0           │ 0            │
+│ 3       │ &#39;voxle&#39;       │ &#39;typo&#39;       │ 0         │ 0     │ 0      │ &#39;false&#39;         │ 0           │ 0            │
+│ 4       │ &#39;rust&#39;        │ &#39;short word&#39; │ 4         │ 4     │ 9      │ &#39;-&#39;             │ 0           │ 5            │
+│ 5       │ &#39;rest&#39;        │ &#39;short word&#39; │ 5         │ 5     │ 12     │ &#39;-&#39;             │ 0           │ 7            │
+│ 6       │ &#39;test&#39;        │ &#39;short word&#39; │ 6         │ 6     │ 8      │ &#39;-&#39;             │ 0           │ 2            │
+└─────────┴───────────────┴──────────────┴───────────┴───────┴────────┴─────────────────┴─────────────┴──────────────┘
+typos resolved: off 0/4, gated 2/4, always 2/4
+results added only by fuzzy on short words: gated 0, always 14
+</code></pre></div>
+
+
+三个结论，其中第二个是我不太情愿承认的：
+
+<strong>一、门槛是对的：短词上增加 0 条假结果，永远开增加 14 条。</strong> <code>rust</code> 从 4 条变成 9 条、<code>rest</code> 从 5 条变成 12 条。<code>rest</code> 多出来的 7 条里，多半是 <code>test</code> 相关的项目——因为这四个字母只差一个。用户在搜「REST API」的时候拿到一堆测试平台，这不是模糊匹配，这是猜。
+
+<strong>二、门槛救回了 2/4，但「永远开」也只救回 2/4。</strong> 也就是说，在这个数据集上，<code>length &gt;= 6</code> 这个门槛<strong>没有损失任何召回</strong>，纯粹是净收益。原因是能救回来的两个拼写错误（<code>nanobrwoser</code> 11 字符、<code>clodflare</code> 9 字符）本来就超过 6。
+
+救不回来的两个是 <code>tauir</code>（5 字符，是 <code>tauri</code> 的字符换位）和 <code>voxle</code>（5 字符，<code>voxel</code> 少一个 e）。这两个都在门槛线下，所以被门控挡住了——<strong>这是门槛的真实代价</strong>，只是这个数据集里恰好没有对应的内容能证明它值得。一个 5 字符的拼写错误救不回来，是我接受这个门槛时明确的让步。
+
+<strong>三、<code>nanobrwoser</code> 能救回来，靠的是前缀匹配加模糊的组合。</strong> 这个细节值得单独说：MiniSearch 的 <code>prefix: true</code> 意味着查询词会尝试匹配所有以它为前缀的索引词。<code>nanobrwoser</code> 加上一次编辑，正好能对上 <code>nanobrowser</code>。两个机制叠加才有效，只有 <code>prefix</code> 或者只有 <code>fuzzy</code> 都不够。
+<h2>索引体积：90 KB、79 KB、57 KB 的取舍</h2>
+
+分词不是免费的。它直接决定索引里有多少个不同的词项。
+<div class="codehilite"><pre><span></span><code># in-memory index size by tokenizer
+┌─────────┬───────────┬───────┬───────┐
+│ (index) │ mode      │ bytes │
+├─────────┼───────────┼───────┼───────┤
+│ 0       │ &#39;shipped&#39; │ 90643 │
+│ 1       │ &#39;bigram&#39;  │ 79676 │
+│ 2       │ &#39;whole&#39;   │ 57272 │
+└─────────┴───────────┴───────┴───────┘
+</code></pre></div>
+
+
+整词索引 57,272 字节，纯二元组 79,676 字节，当前实现 90,643 字节。
+
+也就是说：
+<ul>
+<li>二元组比整词贵 <strong>39%</strong></li>
+<li>整串 token 比纯二元组又贵 <strong>13%</strong>（79,676 → 90,643）</li>
+</ul>
+
+这个 13% 对应的就是我前面说的「整串 token 没有带来任何召回收益」。<strong>它是一笔纯粹为了高亮和 2 字短串付的钱。</strong>
+
+但要注意，这些是<strong>内存中的索引对象</strong>体积，不是发给浏览器的字节数。实际产物是这样的：
+<div class="codehilite"><pre><span></span><code><span class="c1"># shipped search index</span>
+<span class="w">  </span><span class="n">search</span><span class="o">-</span><span class="n">index</span><span class="o">.</span><span class="n">json</span><span class="p">:</span><span class="w">    </span><span class="mi">30367</span><span class="w"> </span><span class="n">B</span><span class="p">,</span><span class="w"> </span><span class="mi">82</span><span class="w"> </span><span class="n">documents</span>
+<span class="w">    </span><span class="p">{</span><span class="s2">&quot;page&quot;</span><span class="p">:</span><span class="mi">8</span><span class="p">,</span><span class="s2">&quot;project&quot;</span><span class="p">:</span><span class="mi">30</span><span class="p">,</span><span class="s2">&quot;tool&quot;</span><span class="p">:</span><span class="mi">5</span><span class="p">,</span><span class="s2">&quot;activity&quot;</span><span class="p">:</span><span class="mi">39</span><span class="p">};</span><span class="w"> </span><span class="n">serialized</span><span class="o">=</span><span class="mi">30367</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="n">of</span><span class="w"> </span><span class="n">which</span><span class="w"> </span><span class="mi">1249</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="n">titles</span>
+<span class="w">  </span><span class="n">en</span><span class="o">/</span><span class="n">search</span><span class="o">-</span><span class="n">index</span><span class="o">.</span><span class="n">json</span><span class="p">:</span><span class="w"> </span><span class="mi">31527</span><span class="w"> </span><span class="n">B</span><span class="p">,</span><span class="w"> </span><span class="mi">82</span><span class="w"> </span><span class="n">documents</span>
+<span class="w">    </span><span class="p">{</span><span class="s2">&quot;page&quot;</span><span class="p">:</span><span class="mi">8</span><span class="p">,</span><span class="s2">&quot;project&quot;</span><span class="p">:</span><span class="mi">30</span><span class="p">,</span><span class="s2">&quot;tool&quot;</span><span class="p">:</span><span class="mi">5</span><span class="p">,</span><span class="s2">&quot;activity&quot;</span><span class="p">:</span><span class="mi">39</span><span class="p">};</span><span class="w"> </span><span class="n">serialized</span><span class="o">=</span><span class="mi">31527</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="n">of</span><span class="w"> </span><span class="n">which</span><span class="w"> </span><span class="mi">1422</span><span class="w"> </span><span class="n">B</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="n">titles</span>
+</code></pre></div>
+
+
+30 KB。这 30 KB 是<strong>构建期生成的静态 JSON</strong>，包含 82 个文档的标题、描述、URL、标签。
+
+三个数字的区别很重要：
+<ul>
+<li><strong>90,643 字节</strong>是运行时的 MiniSearch 对象（倒排索引、词频表、字段长度表）。</li>
+<li><strong>30,367 字节</strong>是浏览器实际下载的文档数组（<code>search-index.json</code>）。</li>
+<li>索引对象是<strong>客户端从这 30 KB 现场构建</strong>的，构建耗时 11.5 到 12.1 毫秒。</li>
+</ul>
+
+所以「索引体积」和「下载体积」是两个数量级的问题。30 KB 的 JSON 在边缘网络上大概 100 毫秒，而现场构建 12 毫秒——<strong>这个成本完全可以在用户打开命令面板的那一刻付</strong>。
+
+这就解释了为什么索引是懒加载的：
+<div class="codehilite"><pre><span></span><code><span class="k">async</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">loadIndex</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">index</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">loading</span><span class="p">.</span><span class="nx">value</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="p">;</span>
+<span class="w">  </span><span class="nx">loading</span><span class="p">.</span><span class="nx">value</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">;</span>
+<span class="w">  </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">response</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">fetch</span><span class="p">(</span><span class="nx">props</span><span class="p">.</span><span class="nx">indexUrl</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">response</span><span class="p">.</span><span class="nx">ok</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="ne">Error</span><span class="p">(</span><span class="s1">&#39;Search index unavailable&#39;</span><span class="p">);</span>
+<span class="w">    </span><span class="nx">documents</span><span class="p">.</span><span class="nx">value</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">response</span><span class="p">.</span><span class="nx">json</span><span class="p">();</span>
+<span class="w">    </span><span class="nx">index</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">createSearchIndex</span><span class="p">(</span><span class="nx">documents</span><span class="p">.</span><span class="nx">value</span><span class="p">);</span>
+<span class="w">    </span><span class="nx">search</span><span class="p">();</span>
+<span class="w">  </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">loadError</span><span class="p">.</span><span class="nx">value</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">;</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+实测确认它确实不在空闲时加载：
+<div class="codehilite"><pre><span></span><code><span class="n">search</span><span class="o">-</span><span class="n">index</span><span class="o">.</span><span class="n">json</span><span class="w"> </span><span class="n">fetched</span><span class="w"> </span><span class="n">during</span><span class="w"> </span><span class="n">idle</span><span class="w"> </span><span class="n">page</span><span class="w"> </span><span class="nb">load</span><span class="p">:</span><span class="w"> </span><span class="bp">false</span>
+</code></pre></div>
+
+
+<strong>首屏不下载索引，用户按 <code>⌘K</code> 或 <code>Ctrl+K</code> 才下载。</strong> 这是一个很直接的取舍：绝大多数访问者不会用搜索，让他们为搜索付 30 KB 是浪费。
+<h2>检索第四层：高亮与它没做完的部分</h2>
+
+高亮是一个容易被低估的部分，因为它决定了「用户为什么相信这个结果是对的」。
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">highlightParts</span><span class="p">(</span><span class="nx">text</span><span class="p">,</span><span class="w"> </span><span class="nx">query</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">terms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">...</span><span class="ow">new</span><span class="w"> </span><span class="nb">Set</span><span class="p">(</span>
+<span class="w">      </span><span class="nx">query</span>
+<span class="w">        </span><span class="p">.</span><span class="nx">toLowerCase</span><span class="p">()</span>
+<span class="w">        </span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="sr">/[\s,+/#._\-:;()]+/</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="nx">filter</span><span class="p">((</span><span class="nx">term</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">term</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mf">2</span><span class="p">),</span>
+<span class="w">    </span><span class="p">),</span>
+<span class="w">  </span><span class="p">].</span><span class="nx">slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">6</span><span class="p">);</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">terms</span><span class="p">.</span><span class="nx">length</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="p">[{</span><span class="w"> </span><span class="nx">text</span><span class="p">,</span><span class="w"> </span><span class="nx">match</span><span class="o">:</span><span class="w"> </span><span class="kt">false</span><span class="w"> </span><span class="p">}];</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">pattern</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">RegExp</span><span class="p">(</span><span class="sb">`(</span><span class="si">${</span><span class="nx">terms</span><span class="p">.</span><span class="nx">map</span><span class="p">(</span><span class="nx">escapeRegExp</span><span class="p">).</span><span class="nx">join</span><span class="p">(</span><span class="s1">&#39;|&#39;</span><span class="p">)</span><span class="si">}</span><span class="sb">)`</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;gi&#39;</span><span class="p">);</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">text</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="nx">pattern</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">map</span><span class="p">((</span><span class="nx">part</span><span class="p">,</span><span class="w"> </span><span class="nx">index</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">({</span><span class="w"> </span><span class="nx">text</span><span class="o">:</span><span class="w"> </span><span class="kt">part</span><span class="p">,</span><span class="w"> </span><span class="nx">match</span><span class="o">:</span><span class="w"> </span><span class="kt">index</span><span class="w"> </span><span class="o">%</span><span class="w"> </span><span class="mf">2</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="mf">1</span><span class="w"> </span><span class="p">}))</span>
+<span class="w">    </span><span class="p">.</span><span class="nx">filter</span><span class="p">((</span><span class="nx">part</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">part</span><span class="p">.</span><span class="nx">text</span><span class="p">.</span><span class="nx">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">0</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+四个设计点：
+
+<strong><code>escapeRegExp</code> 是必须的。</strong> 用户输入 <code>c++</code> 或者 <code>node.js</code>，不转义的话正则会直接抛异常或者匹配到错误的东西。
+
+<strong><code>.slice(0, 6)</code> 限制高亮词数。</strong> 用户粘贴一整段话进来的时候，不要把每个词都高亮。
+
+<strong><code>length &gt;= 2</code> 过滤掉单字符。</strong> 高亮一个单字符会让整段文本变成一片高亮。
+
+<strong><code>.split(pattern)</code> 加捕获组，然后按奇偶判断。</strong> 这是 JS 里做分段高亮的标准技巧：<code>String.split</code> 带捕获组时，捕获的内容也会出现在结果数组里，并且和普通片段交替。所以索引为奇数的就是匹配项。
+
+实测输出：
+<div class="codehilite"><pre><span></span><code>[{&quot;text&quot;:&quot;NanoBrowser 是一个基于 &quot;,&quot;match&quot;:false},
+ {&quot;text&quot;:&quot;Tauri&quot;,&quot;match&quot;:true},
+ {&quot;text&quot;:&quot; 2 的&quot;,&quot;match&quot;:false},
+ {&quot;text&quot;:&quot;桌面&quot;,&quot;match&quot;:true},
+ {&quot;text&quot;:&quot;浏览器&quot;,&quot;match&quot;:true},
+ {&quot;text&quot;:&quot;，支持&quot;,&quot;match&quot;:false},
+ {&quot;text&quot;:&quot;无头&quot;,&quot;match&quot;:true},
+ {&quot;text&quot;:&quot;自动化&quot;,&quot;match&quot;:true},
+ {&quot;text&quot;:&quot;与 &quot;,&quot;match&quot;:false},
+ {&quot;text&quot;:&quot;MCP&quot;,&quot;match&quot;:true}]
+</code></pre></div>
+
+
+<strong>这里有一个我没做完的部分，值得写出来</strong>：高亮的分词器是<strong>独立实现</strong>的，它没有复用 <code>tokenize</code>。它按标点切开查询，然后做子串匹配。
+
+这意味着一个不一致：检索时「桌面浏览器」被展开成整串 + 二元组，命中靠的是二元组；高亮时「桌面浏览器」被切成一个词，所以在正文里它会高亮 <code>桌面浏览器</code> 这五个连着的字——但如果正文里写的是「桌面端浏览器」，高亮就匹配不上，尽管检索是命中的。
+
+<strong>结果是：一个结果可能被检索命中，但高亮不出来。</strong> 这不是 bug（列表照样显示，只是没有黄色背景），但它是一个真实的体验裂缝。
+
+正确的做法是让高亮也用二元组去匹配，代价是「桌面浏览器」这样的查询会把「桌面」和「浏览」都高亮成两段，视觉上更碎。我暂时选择了「高亮更保守」，代价是偶尔没有高亮。这个取舍我写在这里，而不是假装它是完美的。
+<h2>无 JS：把正文从 JavaScript 里救出来</h2>
+
+这一节是整个项目里最容易被误解的部分。
+
+Astro 的岛屿模型有一个隐藏的诱惑：既然 Vue 组件能写页面，为什么不干脆全都用 Vue 写？答案在「JS 加载失败」这个场景里。
+
+所以这个项目的页面实现全部在 <code>src/views/</code>，是 <code>.astro</code> 组件，输出静态 HTML。只有四个岛屿：
+<div class="codehilite"><pre><span></span><code>src/layouts/BaseLayout.astro:102:      client:only=&quot;vue&quot;
+</code></pre></div>
+
+
+四个岛屿的清单（从构建产物里读出来的）：
+<div class="codehilite"><pre><span></span><code>/_astro/ThemeToggle.rtf7hqSu.js
+/_astro/MobileNavigation.n8cH2-PC.js
+/_astro/CommandPalette.DCWosUJ4.js
+/_astro/ProjectFilters.C2EuU_wH.js
+</code></pre></div>
+
+
+注意它们的共同点：<strong>没有一个是渲染正文的</strong>。主题切换在没有 JS 时退化成浅色（默认值），移动端菜单导航退化成一个普通链接列表，命令面板消失但 <code>/search</code> 页面还在，项目筛选消失但全部项目照样列出。
+
+为了让「没有 JS」不变成一个空页面，还有两个细节。
+
+<strong>第一个：首屏主题脚本是内联的，而且是同步的。</strong>
+<div class="codehilite"><pre><span></span><code><span class="p">&lt;</span><span class="nt">script</span><span class="p">&gt;</span>
+<span class="w">  </span><span class="p">(()</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nb">document</span><span class="p">.</span><span class="nx">documentElement</span><span class="p">.</span><span class="nx">classList</span><span class="p">.</span><span class="nx">add</span><span class="p">(</span><span class="s1">&#39;js&#39;</span><span class="p">);</span>
+<span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="nx">theme</span><span class="p">;</span>
+<span class="w">    </span><span class="k">try</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nx">theme</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">localStorage</span><span class="p">.</span><span class="nx">getItem</span><span class="p">(</span><span class="s1">&#39;z-os-theme&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;dark&#39;</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;dark&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;light&#39;</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nx">theme</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;light&#39;</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="nb">document</span><span class="p">.</span><span class="nx">documentElement</span><span class="p">.</span><span class="nx">dataset</span><span class="p">.</span><span class="nx">theme</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">theme</span><span class="p">;</span>
+<span class="w">    </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelector</span><span class="p">(</span><span class="s1">&#39;meta[name=&quot;theme-color&quot;]&#39;</span><span class="p">)</span><span class="o">?</span><span class="p">.</span><span class="nx">setAttribute</span><span class="p">(</span><span class="s1">&#39;content&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">theme</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;light&#39;</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;#FFFFFF&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;#15130F&#39;</span><span class="p">);</span>
+<span class="w">  </span><span class="p">})();</span>
+<span class="p">&lt;/</span><span class="nt">script</span><span class="p">&gt;</span>
+</code></pre></div>
+
+
+<code>classList.add('js')</code> 这一行是渐显动效的开关：
+<div class="codehilite"><pre><span></span><code><span class="c">/* Reveal motion, enabled only when JS is available. */</span>
+<span class="p">.</span><span class="nc">js</span><span class="w"> </span><span class="o">[</span><span class="nt">data-reveal</span><span class="o">]</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">opacity</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">  </span><span class="k">transform</span><span class="p">:</span><span class="w"> </span><span class="nb">translateY</span><span class="p">(</span><span class="mi">12</span><span class="kt">px</span><span class="p">);</span>
+<span class="w">  </span><span class="k">transition</span><span class="p">:</span><span class="w"> </span><span class="k">opacity</span><span class="w"> </span><span class="mi">480</span><span class="kt">ms</span><span class="w"> </span><span class="o">...</span><span class="p">,</span><span class="w"> </span><span class="k">transform</span><span class="w"> </span><span class="mi">480</span><span class="kt">ms</span><span class="w"> </span><span class="o">...</span><span class="p">;</span>
+<span class="p">}</span>
+<span class="p">.</span><span class="nc">js</span><span class="w"> </span><span class="o">[</span><span class="nt">data-reveal</span><span class="o">]</span><span class="p">.</span><span class="nc">is-visible</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">opacity</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">  </span><span class="k">transform</span><span class="p">:</span><span class="w"> </span><span class="kc">none</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<strong>没有 <code>js</code> class 的时候，<code>[data-reveal]</code> 元素是完全可见的。</strong> 有 <code>js</code> class 的时候，它们先被藏起来，然后由 <code>IntersectionObserver</code> 加 <code>is-visible</code>。
+
+这个顺序反过来就是灾难：如果默认 <code>opacity: 0</code>，然后靠 JS 显示，那么 JS 失败的时候整页都是空的。<strong>默认可见、JS 增强</strong>，是唯一安全的写法。
+
+同时也照顾了 <code>prefers-reduced-motion</code>：
+<div class="codehilite"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">reduce</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="p">(</span><span class="s1">&#39;IntersectionObserver&#39;</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="nb">window</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nx">items</span><span class="p">.</span><span class="nx">forEach</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="nx">item</span><span class="p">.</span><span class="nx">classList</span><span class="p">.</span><span class="nx">add</span><span class="p">(</span><span class="s1">&#39;is-visible&#39;</span><span class="p">));</span>
+<span class="w">  </span><span class="k">return</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<strong>第二个：<code>localStorage</code> 用 <code>try/catch</code> 包着。</strong> 这在 Safari 无痕模式、以及某些企业策略下会直接抛异常。不包的话，整个内联脚本会在第一行之后挂掉，然后 <code>classList.add('js')</code> 也没了，<code>data-theme</code> 也没了。
+
+顺序上也有一点讲究：<code>classList.add('js')</code> 放在 <code>try</code> <strong>外面</strong>。因为它不会失败，而且它是所有动效的前提——如果它跟着 <code>localStorage</code> 的异常一起被跳过，页面会「没有动效但也没有内容」吗？不会，因为默认是可见的。但它会失去渐显，这不是问题。<strong>关键是这一行必须在 <code>try</code> 之前，让「有没有 JS」和「能不能读 localStorage」这两件事解耦。</strong>
+<h2>实测：六个路由，两套浏览器配置</h2>
+
+理论说完，测一遍。用本机 Chrome、关闭/开启 JavaScript、起一个静态服务器喂 <code>dist/</code>，读每个路由的正文长度和链接数。
+<div class="codehilite"><pre><span></span><code># javaScriptEnabled=false
+  /            200   683ms text= 2128 chars links= 73 h=&quot;写软件，写到能用。&quot;
+  /en/         200   146ms text= 3947 chars links= 73 h=&quot;I write softwareuntil it works.&quot;
+  /projects    200   180ms text= 4507 chars links= 63 h=&quot;三十个应用，一个目录。&quot;
+  /en/projects 200   176ms text= 6500 chars links= 63 h=&quot;Thirty applications,one directory.&quot;
+  /status      200    92ms text= 1159 chars links= 36 h=&quot;系统 状态。&quot;
+  /search      200    80ms text=  203 chars links= 31 h=&quot;搜索 全部内容。&quot;
+
+# javaScriptEnabled=true
+  /            200  1302ms text= 2128 chars links= 73 h=&quot;写软件，写到能用。&quot;
+  /en/         200   698ms text= 3947 chars links= 73 h=&quot;I write softwareuntil it works.&quot;
+  /projects    200   723ms text= 4507 chars links= 63 h=&quot;三十个应用，一个目录。&quot;
+  /en/projects 200   809ms text= 6500 chars links= 63 h=&quot;Thirty applications,one directory.&quot;
+  /status      200   664ms text= 1159 chars links= 36 h=&quot;系统 状态。&quot;
+  /search      200   666ms text=  174 chars links= 30 h=&quot;搜索 全部内容。&quot;
+</code></pre></div>
+
+
+最重要的三列在两种配置下<strong>完全相同</strong>：<code>text</code> 长度、<code>links</code> 数量、<code>h</code> 标题文本。
+<ul>
+<li>首页：2,128 字符、73 个链接，开 JS 和关 JS 一模一样。</li>
+<li><code>/projects</code>：4,507 字符、63 个链接，一模一样。</li>
+<li>英文 <code>/en/projects</code>：6,500 字符、63 个链接，一模一样。</li>
+</ul>
+
+<strong>唯一有差异的是 <code>/search</code>：203 字符对 174 字符。</strong> 这次差异就是「搜索框本身」——JS 关闭时搜索输入框不可用，但它周围的说明文字还在，而且页面明确写了「无 JS 时搜索不可用」。这是设计过的降级，不是一个漏洞。
+
+再补一组构建产物的数据：
+<div class="codehilite"><pre><span></span><code><span class="c1"># dist payload</span>
+<span class="n">files</span><span class="o">=</span><span class="mi">140</span><span class="w"> </span><span class="n">html</span><span class="o">=</span><span class="mi">80</span><span class="w"> </span><span class="n">js</span><span class="o">=</span><span class="mi">11</span><span class="w"> </span><span class="n">css</span><span class="o">=</span><span class="mi">12</span>
+<span class="n">html</span><span class="w"> </span><span class="n">total</span><span class="o">=</span><span class="mi">3714171</span><span class="w"> </span><span class="n">B</span><span class="p">,</span><span class="w"> </span><span class="n">js</span><span class="w"> </span><span class="n">total</span><span class="o">=</span><span class="mi">122815</span><span class="w"> </span><span class="n">B</span><span class="p">,</span><span class="w"> </span><span class="n">css</span><span class="w"> </span><span class="n">total</span><span class="o">=</span><span class="mi">115484</span><span class="w"> </span><span class="n">B</span>
+<span class="n">all</span><span class="w"> </span><span class="n">files</span><span class="o">=</span><span class="mi">4922083</span><span class="w"> </span><span class="n">B</span>
+
+<span class="c1"># sitemap: 76 URLs</span>
+<span class="w">  </span><span class="n">zh</span><span class="o">=</span><span class="mi">38</span><span class="w"> </span><span class="n">en</span><span class="o">=</span><span class="mi">38</span>
+</code></pre></div>
+
+
+80 个 HTML（76 个可索引路由 + 2 个 <code>404</code> 页 + 2 个搜索页），11 个 JS chunk 共 122,815 字节，12 个 CSS 共 115,484 字节，总计 4.9 MB（绝大部分是项目封面图）。
+
+一个值得写出来的负面数据：<strong>80 个 HTML 里，0 个完全没有 <code>&lt;script src&gt;</code>。</strong>
+<div class="codehilite"><pre><span></span><code><span class="mf">0</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">80</span><span class="w"> </span><span class="n">html</span><span class="w"> </span><span class="n">files</span><span class="w"> </span><span class="n">have</span><span class="w"> </span><span class="n">no</span><span class="w"> </span><span class="n">external</span><span class="w"> </span><span class="o">&lt;</span><span class="n">script</span><span class="w"> </span><span class="n">src</span><span class="o">&gt;</span>
+</code></pre></div>
+
+
+也就是说，没有一个页面是「真正零 JS」的。每页都挂 3 个岛屿（主题切换、移动端菜单、命令面板），至少加载那个 2,479 字节的 <code>page.js</code>。<code>/search</code> 是 4 个（多一个搜索结果的渲染组件）。<strong>这不是疏忽，是布局决定的</strong>——主题切换和命令面板挂在全局布局里，所以每一页都有它们。
+
+要真正做到「零 JS 页面」，得把主题切换的成本从布局里拿掉（比如默认只跟随系统主题、不做持久化）。我选择了保留主题切换，因此接受了「每页至少 2.5 KB + 三个岛屿」这个底线。
+<h2>水合的真实代价：110 KB 换到了什么</h2>
+
+上一节证明了内容不依赖 JS。但 HTML 里那些 islands 仍然会<strong>下载并执行</strong> JavaScript。这就产生一个必须测量的成本。
+
+首页在浏览器里实际发出的请求，按类型分：
+<div class="codehilite"><pre><span></span><code><span class="o">/</span><span class="w">  </span><span class="n">FCP</span><span class="o">=</span><span class="mi">572</span><span class="n">ms</span><span class="w">  </span><span class="n">requests</span><span class="o">=</span><span class="mi">23</span><span class="w">  </span><span class="n">bytes</span><span class="o">=</span><span class="mi">639142</span><span class="w"> </span><span class="p">(</span><span class="mf">624.2</span><span class="w"> </span><span class="n">KB</span><span class="p">)</span>
+<span class="w">  </span><span class="n">scripts</span><span class="p">:</span><span class="w"> </span><span class="mi">9</span><span class="w"> </span><span class="n">files</span><span class="p">,</span><span class="w"> </span><span class="mi">113345</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">page</span><span class="o">.</span><span class="n">Cze0mStU</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">2479</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">ThemeToggle</span><span class="o">.</span><span class="n">rtf7hqSu</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">1931</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">client</span><span class="o">.</span><span class="n">BRjiS_Q</span><span class="o">-.</span><span class="n">js</span><span class="w">  </span><span class="mi">1060</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">MobileNavigation</span><span class="o">.</span><span class="n">n8cH2</span><span class="o">-</span><span class="n">PC</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">2628</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">CommandPalette</span><span class="o">.</span><span class="n">DCWosUJ4</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">5144</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">_plugin</span><span class="o">-</span><span class="n">vue_export</span><span class="o">-</span><span class="n">helper</span><span class="o">.</span><span class="n">BDNMzG2s</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">84</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">runtime</span><span class="o">-</span><span class="n">dom</span><span class="o">.</span><span class="n">esm</span><span class="o">-</span><span class="n">bundler</span><span class="o">.</span><span class="n">CtN3mCuh</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">9438</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">search</span><span class="o">.</span><span class="n">VJt2OCrP</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">18742</span><span class="w"> </span><span class="n">B</span>
+<span class="w">    </span><span class="o">/</span><span class="n">_astro</span><span class="o">/</span><span class="n">runtime</span><span class="o">-</span><span class="n">core</span><span class="o">.</span><span class="n">esm</span><span class="o">-</span><span class="n">bundler</span><span class="o">.</span><span class="n">BvhWeCfv</span><span class="o">.</span><span class="n">js</span><span class="w">  </span><span class="mi">71839</span><span class="w"> </span><span class="n">B</span>
+</code></pre></div>
+
+
+九个脚本，113,345 字节，其中 <strong>71,839 字节是 Vue 的 runtime-core</strong>。剩下的是 runtime-dom 9,438、search 18,742（MiniSearch）、命令面板 5,144、主题 1,931、移动端菜单 2,628、page 2,479。
+
+这条账值得仔细看：<strong>为了三个岛屿，付了一整个 Vue 运行时</strong>。
+
+然后测「水合到底花了多少时间」。这里有一个测量陷阱：<code>first-contentful-paint</code> 在 JS 关闭时经常取不到值（没有脚本去调度观察者），所以拿 FCP 做对比会得到一个反直觉的结论。改用 <code>DOMContentLoaded</code> 这个确定性事件，每档跑 7 次取中位数：
+<div class="codehilite"><pre><span></span><code><span class="err">┌─────────┬─────────────┬───────┬───────────┬──────┬──────┬─────────┬───────┬───────┬────────┬─────────┐</span>
+<span class="err">│</span><span class="w"> </span><span class="p">(</span><span class="n">index</span><span class="p">)</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="n">route</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="n">js</span><span class="w">    </span><span class="err">│</span><span class="w"> </span><span class="n">net</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="n">dcl</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="nb">load</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="n">jsFiles</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="n">jsKB</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="n">cssKB</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="n">htmlKB</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="n">h1Chars</span><span class="w"> </span><span class="err">│</span>
+<span class="err">├─────────┼─────────────┼───────┼───────────┼──────┼──────┼─────────┼───────┼───────┼────────┼─────────┤</span>
+<span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;/&#39;</span><span class="w">         </span><span class="err">│</span><span class="w"> </span><span class="bp">false</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;local&#39;</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">20</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">370</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">     </span><span class="err">│</span><span class="w"> </span><span class="mf">50.7</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mf">66.5</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">10</span><span class="w">      </span><span class="err">│</span>
+<span class="err">│</span><span class="w"> </span><span class="mi">1</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;/&#39;</span><span class="w">         </span><span class="err">│</span><span class="w"> </span><span class="bp">true</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;local&#39;</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">351</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">381</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">9</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="mf">110.7</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mf">50.7</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mf">66.5</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">10</span><span class="w">      </span><span class="err">│</span>
+<span class="err">│</span><span class="w"> </span><span class="mi">2</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;/&#39;</span><span class="w">         </span><span class="err">│</span><span class="w"> </span><span class="bp">false</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;Fast 3G&#39;</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mi">1358</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mi">2632</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">     </span><span class="err">│</span><span class="w"> </span><span class="mf">50.7</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mf">66.5</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">10</span><span class="w">      </span><span class="err">│</span>
+<span class="err">│</span><span class="w"> </span><span class="mi">3</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;/&#39;</span><span class="w">         </span><span class="err">│</span><span class="w"> </span><span class="bp">true</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;Fast 3G&#39;</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mi">1119</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mi">3202</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mi">9</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="mf">110.7</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mf">50.7</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mf">66.5</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">10</span><span class="w">      </span><span class="err">│</span>
+<span class="err">│</span><span class="w"> </span><span class="mi">4</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;/projects&#39;</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="bp">false</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;local&#39;</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">18</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">381</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="mi">0</span><span class="w">     </span><span class="err">│</span><span class="w"> </span><span class="mf">43.7</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mf">113.1</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">12</span><span class="w">      </span><span class="err">│</span>
+<span class="err">│</span><span class="w"> </span><span class="mi">5</span><span class="w">       </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;/projects&#39;</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="bp">true</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="s1">&#39;local&#39;</span><span class="w">   </span><span class="err">│</span><span class="w"> </span><span class="mi">316</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">323</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">10</span><span class="w">      </span><span class="err">│</span><span class="w"> </span><span class="mf">115.6</span><span class="w"> </span><span class="err">│</span><span class="w"> </span><span class="mf">43.7</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mf">113.1</span><span class="w">  </span><span class="err">│</span><span class="w"> </span><span class="mi">12</span><span class="w">      </span><span class="err">│</span>
+<span class="err">└─────────┴─────────────┴───────┴───────────┴──────┼──────┼─────────┼───────┼───────┼────────┼─────────┤</span>
+</code></pre></div>
+
+
+三行可比的数据：
+
+<strong>本地网络</strong>：<code>DOMContentLoaded</code> 从 20 ms 变成 351 ms，也就是水合让「DOM 就绪」晚了 331 ms。这是纯 CPU 成本（下载是本地零延迟），主要是 Vue 运行时初始化加三个岛屿挂载。
+
+<strong>Fast 3G</strong>：<code>load</code> 事件从 2,632 ms 变成 3,202 ms，晚了 570 ms。这次是网络成本占主导——110.7 KB 的 JS 在 1.6 Mbps 下大约 550 ms。
+
+<strong>Fast 3G 上的 DCL 反而变早了</strong>（1358 → 1119 ms）。这不是测量错误，是一个真实的机制：<code>DOMContentLoaded</code> 要等 HTML 解析完，而解析器碰到 <code>&lt;script&gt;</code> 会停下来等脚本。JS 关闭时没有这些阻塞，但浏览器对纯 HTML 的首帧调度更慢（没有脚本触发渲染时机）。所以这个数字<strong>不能</strong>用来证明「加 JS 更快」，它只说明 DCL 不是衡量水合成本的好指标。
+
+结论是诚实的：<strong>这三个岛屿的代价是本地约 330 ms 的 CPU 时间，或者慢网约 570 ms 的加载延迟</strong>。成本不小。
+
+值不值？取决于你怎么看。如果这个门户是「一篇文章」，不值得。如果它是「一个有 30 个可筛选项目、需要一个命令面板、需要记住主题偏好」的产品，那就值得——但这笔账必须明确地付，而不是「反正都写 Vue 更方便」。
+
+顺带说一个真实的优化空间，我写在这里而不是假装已经做了：首页那 9 个脚本里，命令面板（5,144 字节）和它带进来的 <code>search.js</code>（18,742 字节，MiniSearch）共 23,886 字节，全部只在用户按 <code>⌘K</code> 之后才需要。<code>client:only</code> 只是跳过服务端渲染，<strong>没有跳过下载</strong>——它仍然在页面加载时就请求这些 chunk。真正该做的是 <code>client:visible</code> 或者用交互触发加载。这个改动还没做，所以现在的首屏为一个可能永远不会被打开的对话框付了 23.9 KB。
+
+顺便说清楚一个绕不开的成本：只要有<strong>一个</strong>岛屿，Vue 运行时（<code>runtime-core</code> 71,839 + <code>runtime-dom</code> 9,438 = 81,277 字节）就必然进场，而且它被所有岛屿共享。所以「推迟命令面板」省下的是 23.9 KB 的组件代码，省不下那 81 KB 的运行时。要彻底去掉它，只能不用 Vue 写岛屿——用原生 JS 手写主题切换和移动端菜单，大概是 60 行代码的事。这是一个我认为值得做、但还没做的决定。
+<h2>双语：一份实现，两套路由</h2>
+
+中英双语最容易做成两套代码，然后开始漂移。
+
+这个项目的做法是：<strong>页面实现只写一份</strong>，<code>src/pages/</code> 和 <code>src/pages/en/</code> 只是传 <code>lang</code> 的路由包装。
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">localizePath</span><span class="p">(</span><span class="nx">path</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="nx">lang</span><span class="o">:</span><span class="w"> </span><span class="kt">Lang</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">normalized</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">normalizePath</span><span class="p">(</span><span class="nx">path</span><span class="p">);</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">lang</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;zh&#39;</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">normalized</span><span class="p">;</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">normalized</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;/&#39;</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s1">&#39;/en&#39;</span><span class="w"> </span><span class="o">:</span><span class="w"> </span><span class="sb">`/en</span><span class="si">${</span><span class="nx">normalized</span><span class="si">}</span><span class="sb">`</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">stripLangPrefix</span><span class="p">(</span><span class="nx">path</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">normalized</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">normalizePath</span><span class="p">(</span><span class="nx">path</span><span class="p">);</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">normalized</span><span class="w"> </span><span class="o">===</span><span class="w"> </span><span class="s1">&#39;/en&#39;</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s1">&#39;/&#39;</span><span class="p">;</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">normalized</span><span class="p">.</span><span class="nx">startsWith</span><span class="p">(</span><span class="s1">&#39;/en/&#39;</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="nx">normalized</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="mf">3</span><span class="p">);</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="nx">normalized</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>localizePath('/projects', 'en')</code> → <code>/en/projects</code>。<code>stripLangPrefix('/en/projects')</code> → <code>/projects</code>。两个函数互为逆运算，所以语言切换就是 <code>localizePath(stripLangPrefix(path), target)</code>。
+
+<code>normalizePath</code> 处理两个边界：没有前导 <code>/</code> 的路径补上；末尾多余斜杠去掉（但保留根路径的 <code>/</code>）。<strong>末尾斜杠在静态站上是个真问题</strong>——<code>/projects</code> 和 <code>/projects/</code> 会命中同一个文件，但 canonical 和 sitemap 必须统一成一种写法，否则搜索引擎会认为是两个页面。
+
+文案分三层：
+<ol>
+<li><code>src/i18n/ui.ts</code>：界面文案，<code>zh</code> 和 <code>en</code> 必须键对键齐全。单元测试遍历 <code>en</code>，<strong>任何一个空值都会失败</strong>。</li>
+<li><code>src/i18n/content.ts</code>：项目与工具的内容覆盖层，按内容文件名索引，缺失时回退到 JSON 原值。</li>
+<li>内容 JSON：真实资料，不因为语言复制两份。</li>
+</ol>
+
+第 2 层的「缺失时回退」是这个设计的关键：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">localizeProject</span><span class="p">(</span><span class="nx">project</span><span class="p">,</span><span class="w"> </span><span class="nx">lang</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">base</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">project</span><span class="p">.</span><span class="nx">data</span><span class="p">;</span>
+<span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">translation</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">projectTranslations</span><span class="p">[</span><span class="nx">lang</span><span class="p">][</span><span class="nx">project</span><span class="p">.</span><span class="nx">id</span><span class="p">]</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="p">{};</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="kt">project.id</span><span class="p">,</span>
+<span class="w">    </span><span class="nx">data</span><span class="o">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="p">...</span><span class="nx">base</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">category</span><span class="o">:</span><span class="w"> </span><span class="kt">translation.category</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">base</span><span class="p">.</span><span class="nx">category</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">tagline</span><span class="o">:</span><span class="w"> </span><span class="kt">translation.tagline</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">base</span><span class="p">.</span><span class="nx">tagline</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">description</span><span class="o">:</span><span class="w"> </span><span class="kt">translation.description</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">base</span><span class="p">.</span><span class="nx">description</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">features</span><span class="o">:</span><span class="w"> </span><span class="kt">translation.features</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">base</span><span class="p">.</span><span class="nx">features</span><span class="p">,</span>
+<span class="w">      </span><span class="nx">architecture</span><span class="o">:</span><span class="w"> </span><span class="kt">translation.architecture</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">base</span><span class="p">.</span><span class="nx">architecture</span><span class="p">,</span>
+<span class="w">    </span><span class="p">},</span>
+<span class="w">  </span><span class="p">};</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+中文可以只覆盖需要调整的字段（比如某个项目的英文名和中文名一样），英文必须全覆盖——这个不对称由测试保证，不是由文档保证。
+
+<code>??</code> 而不是 <code>||</code> 也有讲究：<code>||</code> 会把空字符串当成缺失，然后回退到 JSON 原值。对于「这里就是要显示空」的情况，<code>||</code> 是错的。
+
+还有一个中文排版细节：
+<div class="codehilite"><pre><span></span><code><span class="p">:</span><span class="nd">lang</span><span class="o">(</span><span class="nt">zh</span><span class="o">)</span><span class="w"> </span><span class="nt">em</span><span class="o">,</span>
+<span class="p">:</span><span class="nd">lang</span><span class="o">(</span><span class="nt">zh</span><span class="o">)</span><span class="w"> </span><span class="p">.</span><span class="nc">serif</span><span class="o">,</span>
+<span class="p">:</span><span class="nd">lang</span><span class="o">(</span><span class="nt">zh</span><span class="o">)</span><span class="w"> </span><span class="p">.</span><span class="nc">eyebrow</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">font-style</span><span class="p">:</span><span class="w"> </span><span class="kc">normal</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<strong>中文没有真正的斜体。</strong> 浏览器遇到 <code>font-style: italic</code> 时会合成一个「倾斜」的字形，效果很差（尤其是思源宋体这类字体）。所以中文下强制直立，斜体衬线只用于拉丁文。
+
+日期也是：
+<div class="codehilite"><pre><span></span><code><span class="k">export</span><span class="w"> </span><span class="kd">function</span><span class="w"> </span><span class="nx">formatDate</span><span class="p">(</span><span class="nx">value</span><span class="p">,</span><span class="w"> </span><span class="nx">lang</span><span class="p">,</span><span class="w"> </span><span class="nx">options</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="k">return</span><span class="w"> </span><span class="ow">new</span><span class="w"> </span><span class="nb">Intl</span><span class="p">.</span><span class="nx">DateTimeFormat</span><span class="p">(</span><span class="nx">dateLocale</span><span class="p">[</span><span class="nx">lang</span><span class="p">],</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nx">timeZone</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;UTC&#39;</span><span class="p">,</span>
+<span class="w">    </span><span class="p">...</span><span class="nx">options</span><span class="p">,</span>
+<span class="w">  </span><span class="p">}).</span><span class="nx">format</span><span class="p">(</span><span class="ow">new</span><span class="w"> </span><span class="nb">Date</span><span class="p">(</span><span class="nx">value</span><span class="p">));</span>
+<span class="p">}</span>
+</code></pre></div>
+
+
+<code>timeZone: 'UTC'</code> 是必须的。不加的话，同一篇文章在中国的构建机上显示「12 月 8 日」，在 CI 的 UTC 机器上可能显示「12 月 7 日」。<strong>宵夜的提交会让日期不一致，而这个 bug 只在特定时间出现。</strong>
+<h2>82 个文档：构建期索引的形状</h2>
+
+搜索索引是构建期生成的：
+<div class="codehilite"><pre><span></span><code>src/pages/search-index.json.ts
+src/pages/en/search-index.json.ts
+</code></pre></div>
+
+
+两个文件，因为索引也分语言。构建时读同一份内容，按语言组装：
+<div class="codehilite"><pre><span></span><code><span class="p">{</span><span class="s2">&quot;page&quot;</span><span class="p">:</span><span class="mi">8</span><span class="p">,</span><span class="s2">&quot;project&quot;</span><span class="p">:</span><span class="mi">30</span><span class="p">,</span><span class="s2">&quot;tool&quot;</span><span class="p">:</span><span class="mi">5</span><span class="p">,</span><span class="s2">&quot;activity&quot;</span><span class="p">:</span><span class="mi">39</span><span class="p">}</span>
+</code></pre></div>
+
+
+8 个固定页面、30 个项目、5 个工具、39 条动态。总共 82 个文档，30,367 字节。
+
+动态只取最近 40 条：
+<div class="codehilite"><pre><span></span><code><span class="p">...</span><span class="nx">activity</span><span class="p">.</span><span class="nx">slice</span><span class="p">(</span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="mf">40</span><span class="p">).</span><span class="nx">map</span><span class="p">((</span><span class="nx">item</span><span class="p">)</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">({</span>
+<span class="w">  </span><span class="nx">id</span><span class="o">:</span><span class="w"> </span><span class="kt">item.id</span><span class="p">,</span>
+<span class="w">  </span><span class="kr">type</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;activity&#39;</span><span class="w"> </span><span class="kr">as</span><span class="w"> </span><span class="kd">const</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">title</span><span class="o">:</span><span class="w"> </span><span class="kt">item.title</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">description</span><span class="o">:</span><span class="w"> </span><span class="kt">item.summary</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="nx">pages</span><span class="p">.</span><span class="nx">activityFallback</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">url</span><span class="o">:</span><span class="w"> </span><span class="kt">item.sourceUrl</span><span class="p">,</span>
+<span class="w">  </span><span class="nx">tags</span><span class="o">:</span><span class="w"> </span><span class="p">[</span><span class="nx">item</span><span class="p">.</span><span class="kr">type</span><span class="p">],</span>
+<span class="p">})),</span>
+</code></pre></div>
+
+
+<code>.slice(0, 40)</code> 是一个实际的决定。动态是无界的（每次推送都产生一条），如果不截断，索引会随着时间无限增长，而用户搜索「2024 年的某次更新」的需求基本不存在。40 条大约覆盖最近几个月的活动。
+
+<code>description: item.summary ?? pages.activityFallback</code> 这个兜底也值得注意：动态的 <code>summary</code> 是可选的，缺失时用一个固定的回退文案，而不是空字符串。<strong>空字符串会让这个文档在搜索里几乎不可见（没有可检索的描述），而这恰恰是「有内容但没摘要」的条目。</strong>
+<h2>CSP 与 <code>_headers</code>：静态站也不是零攻击面</h2>
+
+静态站容易被当成「没有攻击面」。这句话只在「没有用户输入」的前提下成立，而这个项目有三个地方接收外部数据：GitHub API、博客 feed、状态探测。
+
+<code>public/_headers</code> 是 Cloudflare Pages 的头部配置：
+<div class="codehilite"><pre><span></span><code><span class="o">/*</span>
+<span class="w">  </span><span class="n">X</span><span class="o">-</span><span class="n">Content</span><span class="o">-</span><span class="n">Type</span><span class="o">-</span><span class="n">Options</span><span class="p">:</span><span class="w"> </span><span class="n">nosniff</span>
+<span class="w">  </span><span class="n">X</span><span class="o">-</span><span class="n">Frame</span><span class="o">-</span><span class="n">Options</span><span class="p">:</span><span class="w"> </span><span class="n">DENY</span>
+<span class="w">  </span><span class="n">Referrer</span><span class="o">-</span><span class="n">Policy</span><span class="p">:</span><span class="w"> </span><span class="n">strict</span><span class="o">-</span><span class="n">origin</span><span class="o">-</span><span class="n">when</span><span class="o">-</span><span class="nb">cross</span><span class="o">-</span><span class="n">origin</span>
+<span class="w">  </span><span class="n">Permissions</span><span class="o">-</span><span class="n">Policy</span><span class="p">:</span><span class="w"> </span><span class="n">camera</span><span class="p">=(),</span><span class="w"> </span><span class="n">microphone</span><span class="p">=(),</span><span class="w"> </span><span class="n">geolocation</span><span class="p">=()</span>
+<span class="w">  </span><span class="n">Content</span><span class="o">-</span><span class="n">Security</span><span class="o">-</span><span class="n">Policy</span><span class="p">:</span><span class="w"> </span><span class="n">default</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">script</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="w"> </span><span class="s">&#39;unsafe-inline&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">style</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="w"> </span><span class="s">&#39;unsafe-inline&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">img</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="w"> </span><span class="n">data</span><span class="p">:;</span><span class="w"> </span><span class="n">font</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">connect</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">object</span><span class="o">-</span><span class="n">src</span><span class="w"> </span><span class="s">&#39;none&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">base</span><span class="o">-</span><span class="n">uri</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">form</span><span class="o">-</span><span class="n">action</span><span class="w"> </span><span class="s">&#39;self&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">frame</span><span class="o">-</span><span class="n">ancestors</span><span class="w"> </span><span class="s">&#39;none&#39;</span><span class="p">;</span><span class="w"> </span><span class="n">upgrade</span><span class="o">-</span><span class="n">insecure</span><span class="o">-</span><span class="n">requests</span>
+
+<span class="o">/</span><span class="n">_astro</span><span class="o">/*</span>
+<span class="w">  </span><span class="n">Cache</span><span class="o">-</span><span class="n">Control</span><span class="p">:</span><span class="w"> </span><span class="n">public</span><span class="p">,</span><span class="w"> </span><span class="nb">max</span><span class="o">-</span><span class="n">age</span><span class="p">=</span><span class="mi">31536000</span><span class="p">,</span><span class="w"> </span><span class="n">immutable</span>
+
+<span class="o">/</span><span class="n">images</span><span class="o">/*</span>
+<span class="w">  </span><span class="n">Cache</span><span class="o">-</span><span class="n">Control</span><span class="p">:</span><span class="w"> </span><span class="n">public</span><span class="p">,</span><span class="w"> </span><span class="nb">max</span><span class="o">-</span><span class="n">age</span><span class="p">=</span><span class="mi">2592000</span>
+</code></pre></div>
+
+
+逐条说清楚为什么这么写：
+
+<strong><code>default-src 'self'</code></strong> —— 默认只允许同源。任何没被单独列出的资源类型都被这一条兜住。
+
+<strong><code>script-src 'self' 'unsafe-inline'</code></strong> —— 这里的 <code>'unsafe-inline'</code> 是<strong>首屏主题脚本</strong>需要的。那个脚本必须内联且同步，否则主题会在首帧之后才生效（闪白）。
+
+这是一个真实的妥协，值得写清楚：<code>'unsafe-inline'</code> 意味着内联脚本的 XSS 防护弱了。缓解手段是 <code>script-src</code> 里没有 <code>'unsafe-eval'</code>，也没有任何外部域。而且这个站<strong>没有用户生成内容</strong>——所有 HTML 都是构建期生成的，不存在「把用户输入拼进 HTML」的路径。
+
+如果将来要加评论，这一行必须换成 nonce 或者 hash。
+
+<strong><code>connect-src 'self'</code></strong> —— 运行时不能向任何第三方发请求。这一条直接对应规则一：快照在构建期同步，运行时不 fetch。<strong>CSP 在这里不是装饰，它是规则一的强制实现。</strong>
+
+<strong><code>object-src 'none'</code></strong> —— 禁掉 <code>&lt;object&gt;</code>、<code>&lt;embed&gt;</code>。Flash 时代的老攻击面，现在基本是免费的加固。
+
+<strong><code>base-uri 'self'</code></strong> —— 阻止 <code>&lt;base&gt;</code> 标签劫持相对路径。没有这一条，一个注入的 <code>&lt;base href="https://evil.tld"&gt;</code> 能把页面上所有相对 URL 重定向到外部。
+
+<strong><code>frame-ancestors 'none'</code></strong> —— 禁止被 iframe 嵌套，防点击劫持。这条和 <code>X-Frame-Options: DENY</code> 是重复的（后者是给老浏览器），但两个都写是常规做法。
+
+<strong><code>form-action 'self'</code></strong> —— 表单只能提交到同源。这个站没有表单，但写了不吃亏。
+
+<strong><code>upgrade-insecure-requests</code></strong> —— 把所有 http 子资源请求升级成 https。
+
+<strong><code>/_astro/*</code> 缓存一年且 immutable</strong> —— Astro 的产物文件名带内容哈希，所以「永不过期」是安全的。改一个字节，文件名就变。
+
+<strong><code>/images/*</code> 缓存 30 天</strong> —— 项目封面图是手放的，没有内容哈希。30 天是一个折中：短到换了图能更新，长到不至于每次访问都重新下载。
+<h2>上线 Checklist</h2>
+
+如果你要照着做一个，这是我实际用过的那份清单。
+
+<strong>构建期</strong>
+<ul>
+<li>[ ] <code>output: 'static'</code>，确认构建过程里没有任何 <code>fetch</code>（用 <code>grep -r "fetch(" src/ scripts/</code> 检查，注意区分构建脚本和同步脚本）</li>
+<li>[ ] 所有外部数据都在 <code>src/data/*.json</code>，带 <code>schemaVersion</code> 字段</li>
+<li>[ ] 快照同步脚本能在 CI 里跑，失败时不写坏数据（保留上一份 + 标记状态）</li>
+<li>[ ] <code>npm run check</code>（<code>astro check</code>）通过——类型和模板</li>
+<li>[ ] <code>npm run lint</code> 通过</li>
+<li>[ ] <code>npm test</code>（Vitest）通过，特别是「英文文案没有空值」「每个项目有双语覆盖层」这两条</li>
+<li>[ ] <code>npm run build</code> 之后 <code>dist/search-index.json</code> 存在且条目数对得上</li>
+</ul>
+
+<strong>内容诚实性</strong>
+<ul>
+<li>[ ] 可选字段确实是可选的：缺 <code>logo</code> 时页面不崩、不退化成框架图标</li>
+<li>[ ] 空集合显示空状态，不填充假数据</li>
+<li>[ ] 数值字段用 <code>number | null</code>，不用 <code>number</code> 加默认 0</li>
+<li>[ ] 「观测」和「SLA」在文案上分开</li>
+<li>[ ] 所有外链是真的能打开的（<code>downloadUrl</code> 尤其容易放一个没上线的地址）</li>
+</ul>
+
+<strong>无 JS 可用性</strong>
+<ul>
+<li>[ ] 禁用 JavaScript 后，每个核心路由都能看到正文（用浏览器 DevTools 的 Disable JavaScript 手测）</li>
+<li>[ ] <code>[data-reveal]</code> 的默认状态是可见的，只有加了 <code>js</code> class 才隐藏</li>
+<li>[ ] <code>localStorage</code> 的读取在 <code>try/catch</code> 里</li>
+<li>[ ] 首屏主题脚本在 <code>&lt;head&gt;</code> 里且同步（避免闪白）</li>
+<li>[ ] 命令面板不可用时，<code>/search</code> 页面仍然可访问</li>
+<li>[ ] <code>&lt;noscript&gt;</code> 里说明了哪些功能不可用</li>
+</ul>
+
+<strong>SEO</strong>
+<ul>
+<li>[ ] <code>sitemap.xml</code> 只列真的返回 200 的地址</li>
+<li>[ ] canonical 和 sitemap 用同一种斜杠形式</li>
+<li>[ ] <code>hreflang</code> 三组齐全（<code>zh-CN</code>、<code>en</code>、<code>x-default</code>）</li>
+<li>[ ] <code>og:locale</code> 和 <code>og:locale:alternate</code></li>
+<li>[ ] 每页一个 <code>h1</code>，层级不乱跳</li>
+<li>[ ] JSON-LD 的 <code>url</code> 和 canonical 一致</li>
+</ul>
+
+<strong>安全</strong>
+<ul>
+<li>[ ] <code>_headers</code> 里 CSP 的 <code>default-src</code> 是 <code>'self'</code></li>
+<li>[ ] <code>connect-src</code> 是 <code>'self'</code>（这一条验证了「运行时不请求外部」）</li>
+<li>[ ] 没有 <code>'unsafe-eval'</code></li>
+<li>[ ] 同步脚本里所有外部 URL 都经过 hostname 白名单校验</li>
+<li>[ ] 重定向手动处理，且校验目标 origin</li>
+<li>[ ] 密钥只在 CI Secrets 里，不在源码、快照、前端环境变量里</li>
+</ul>
+
+<strong>部署</strong>
+<ul>
+<li>[ ] Cloudflare Pages 项目配置成 Direct Upload，生产分支明确</li>
+<li>[ ] CI 里 <code>verify</code> 和 <code>deploy</code> 分离，PR 只测试不部署</li>
+<li>[ ] <code>dist</code> 在 job 之间传递，不重复构建</li>
+<li>[ ] 首次上线后手测：canonical、sitemap、OG 图、<code>_headers</code>、全部项目详情页</li>
+</ul>
+<h2>高频 FAQ</h2>
+
+<strong>Q：为什么不用 Nuxt 或者 Next？</strong>
+
+因为这个站没有一个页面需要服务端渲染的动态数据。Astro 的默认行为是「输出 HTML，不输出 JS」，正好匹配需求。用 Next 的话，我得主动关掉很多东西才能达到同样的产物。反过来说，如果这个站有登录、有实时数据、有用户生成内容，我会选一个本来就是动态的框架，而不是在静态站上硬加。
+
+<strong>Q：为什么不直接在前端请求 GitHub API？</strong>
+
+三个原因。第一，GitHub API 有速率限制（匿名 60 次/小时），每个访客都请求一次会立刻打满。第二，那样构建产物就不再是「同样的输入同样的输出」，每次构建的 HTML 都不一样。第三，<code>connect-src 'self'</code> 会直接挡住它——这是设计的一部分。
+
+<strong>Q：30 KB 的搜索索引，为什么不放到一个更大的 CDN 上去做全文搜索？</strong>
+
+因为 30 KB、82 个文档。引入一个外部搜索服务意味着：一个额外的依赖、一个额外的故障点、一条额外的隐私边界（用户的查询会离开浏览器）。<strong>在这个规模上，客户端搜索的正确性远高于云搜索。</strong>
+
+如果文档数到了几千，我会重新算这笔账——到那时候 30 KB 会变成几 MB，客户端构建索引的时间也会从 12 ms 变成几百 ms。
+
+<strong>Q：二元组索引会让「桌面浏览器」搜到不相关的东西吗？</strong>
+
+会，但程度比想象的小。实测每条查询平均 1.83 条非预期结果，而且总结果数平均只有 3.2 条。真正的问题是反过来的：整词索引会让「浏览器」搜不到「桌面浏览器」，那才是灾难。
+
+<strong>Q：<code>'unsafe-inline'</code> 不是不安全吗？</strong>
+
+是，它降低了内联脚本的防护。但这个站的 HTML 全部是构建期生成的，没有用户输入进入 HTML 的路径，所以实际风险很低。它是为首屏主题脚本付的代价。如果要加评论或者任何用户生成内容，这一行必须立刻换成 nonce。
+
+<strong>Q：为什么状态页不显示一个「总可用率」？</strong>
+
+因为一个数字必须有明确的窗口和口径。7 天窗口、至少 5 天跨度、<code>degraded</code> 计入可用——这三个条件缺一个，数字就会误导。当前 6 个服务都只有 1 条样本，所以正确的显示就是「数据收集中」。<strong>好看的数字和有用的数字经常不是同一个。</strong>
+
+<strong>Q：<code>as const satisfies</code> 相比直接写类型有什么好处？</strong>
+
+<code>as const</code> 保留字面量类型（<code>'blog'</code> 而不是 <code>string</code>），<code>satisfies</code> 保证形状正确但不拓宽类型。两者结合，既能从数组里精确推导 <code>ALLOWED_ORIGINS</code>，又能在漏字段时编译失败。只用 <code>as const</code> 会在数组元素少一个字段时沉默，只用 <code>satisfies</code> 会把 <code>id</code> 拓宽成 <code>string</code>。
+<h2>写在最后</h2>
+
+这个项目让我改变了一个看法。
+
+以前我觉得「静态站」是一个部署选项：没有后端，所以便宜、快、不用维护。现在我觉得它是一种<strong>架构约束</strong>，而且这个约束非常有价值，因为它强迫你把每个问题问清楚：这个数据从哪来？它会不会变？变了之后旧数据怎么办？没有它的时候页面该显示什么？
+
+这三个问题在动态站里很容易被「反正查一下数据库就有了」掩盖过去。而在静态站里，你必须回答它们，而且答案会变成代码。
+
+三条规则其实就是这三个问题的答案：
+<ul>
+<li><strong>构建不访问外网</strong> → 数据在构建前就准备好，所以变化是显式的、可审阅的。</li>
+<li><strong>没有来源就隐藏</strong> → 「不知道」是一种合法状态，不应该被渲染成「零」。</li>
+<li><strong>正文不依赖 JS</strong> → 内容比交互重要，交互是增强。</li>
+</ul>
+
+三组数字是这三条规则的证据：1,215,354 字节到 0、3/12 到 11/12、六个路由在 JS 关闭时字符数不变。
+
+而三处不完美我也没有藏起来：整串 token 是冗余的（13% 的体积换高亮）、高亮和检索的分词器不一致（会漏高亮）、首屏加载了四个本该推迟的岛屿。<strong>一份诚实的工程记录，应该同时包含做对了什么和哪里还没做完。</strong>
+
+如果重做一次，我会先改这三件事：把命令面板和筛选改成 <code>client:visible</code>，让首页少四个脚本；把高亮改成复用 <code>tokenize</code>，接受更碎的高亮换来一致性；给状态快照加一个更长的窗口（30 天），这样可用率能更早地变成一个有意义的数字。
+
+至于第 30 个项目什么时候变成第 31 个——那只需要新建一个 JSON 文件，剩下的都由 schema 和脚本接管。这大概就是这个项目最想要的效果：<strong>加一个东西的成本，不应该等于改一次代码。</strong></div><p class="ns-topic">专题：<a href="https://blog.zhoujun.dev/topics/projects/"><strong>项目实战</strong></a> — 从零实现：桌面客户端、数据流水线与本地 Agent</p><nav class="ns-pager"><p><strong>继续阅读</strong></p><ul><li>上一篇：<a href="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/">AI 算命站：一个边缘 Worker 的三道信任边界</a></li></ul></nav><nav class="ns-related"><p><strong>相关文章</strong></p><ul><li><a href="https://blog.zhoujun.dev/article/fortune-worker-trust-boundaries/">AI 算命站：一个边缘 Worker 的三道信任边界</a></li><li><a href="https://blog.zhoujun.dev/article/devbox-registry-driven-toolbox/">DevBox：把 42 个在线工具做成一个可维护的产品，而不是 42 个页面</a></li><li><a href="https://blog.zhoujun.dev/article/pvz-vanilla-js-canvas-engine/">花园保卫战：用 3700 行原生 JS 手搓一个植物大战僵尸</a></li><li><a href="https://blog.zhoujun.dev/article/echo-space-immersive-audio-player/">ECHO SPACE：在 Cloudflare 边缘做一个带登录、去重统计与自由组歌的沉浸式播放器</a></li><li><a href="https://blog.zhoujun.dev/article/autotest-pytest-mobile-console/">AutoTest：把 pytest 手机自动化装进一个可远程遥控的控制台</a></li></ul></nav><nav class="ns-site-nav"><a href="https://blog.zhoujun.dev/">首页</a> <a href="https://blog.zhoujun.dev/articles/">全部文章</a> <a href="https://blog.zhoujun.dev/topics/">专题</a> <a href="https://blog.zhoujun.dev/about/">关于本站</a> <a href="https://blog.zhoujun.dev/privacy/">隐私政策</a> <a href="https://blog.zhoujun.dev/disclaimer/">免责声明</a></nav></div></div>
+  </body>
+</html>

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>尘世栈帧</title>
+    <link>https://blog.zhoujun.dev/</link>
+    <description>尘世栈帧 — 技术、编程、AI 与科学</description>
+    <language>zh-CN</language>
+    <lastBuildDate>Fri, 13 Nov 2026 03:37:32 GMT</lastBuildDate>
+    <atom:link href="https://blog.zhoujun.dev/rss.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>断电之后：redo、undo 与半页写怎么把数据库救回来</title>
+      <link>https://blog.zhoujun.dev/article/crash-recovery-redo-undo/</link>
+      <guid isPermaLink="true">https://blog.zhoujun.dev/article/crash-recovery-redo-undo/</guid>
+      <pubDate>Fri, 13 Nov 2026 03:23:33 GMT</pubDate>
+      <description>适用读者：写过 WAL 或存储引擎、但说不清「恢复」每一步在做什么的人；被 kill -9 之后数据还在而困惑的人；正在调 synchronous 、 innodb_flush_log_at_trx_commit 、checkpoint 参数的人；想知道双写缓冲到底防的是什么的人 结论先行：恢复不是「把日志重放一遍」这</description>
+      <category>数据库内核</category>
+      <category>InnoDB</category>
+      <category>MySQL</category>
+      <category>WAL</category>
+      <category>双写缓冲</category>
+      <category>存储引擎</category>
+      <category>崩溃恢复</category>
+      <category>数据库</category>
+      <content:encoded><![CDATA[<blockquote>
+
+适用读者：写过 WAL 或存储引擎、但说不清「恢复」每一步在做什么的人；被 <code>kill -9</code> 之后数据还在而困惑的人；正在调 <code>synchronous</code>、<code>innodb_flush_log_at_trx_commit</code>、checkpoint 参数的人；想知道双写缓冲到底防的是什么的人
+结论先行：恢复不是「把日志重放一遍」这么简单，它由三件事组成：<strong>日志先于数据落盘（write-ahead）</strong>、<strong>redo 的幂等重放</strong>、<strong>未提交事务的 undo 回滚</strong>。原子性靠日志，持久性靠 fsync，完整性靠校验和与 doublewrite。缺任何一项，都会出现「看起来恢复了，其实数据已经错了」。
+阅读时间：约 28 分钟 | 难度：进阶 | 收获：55 次真实崩溃实验、WAL 帧损坏后的精确存活行数、事务形态如何改变 undo/redo 体积、半页写为什么有时 redo 能救有时不能，以及一份可执行的恢复演练清单
+</blockquote>
+
+<strong>目录</strong>
+<ul>
+<li>一、四个故障，四种活法</li>
+<li>二、先把故障模型分清楚</li>
+<li>三、恢复的三条基本规则</li>
+<li>四、SQLite 回滚日志：用旧页镜像做 undo</li>
+<li>五、SQLite WAL：用新页镜像做 redo</li>
+<li>六、实测一：进程崩溃后的 55 次恢复</li>
+<li>七、实测二：事务形态决定日志体积</li>
+<li>八、实测三：故意弄坏 WAL 的一帧</li>
+<li>九、InnoDB：redo、undo 与恢复的三个阶段</li>
+<li>十、半页写：为什么有时 redo 能修，有时不能</li>
+<li>十一、配置、监控与恢复演练</li>
+<li>十二、源码地图与复现脚本</li>
+<li>十三、小结：恢复是一条时间链</li>
+</ul>
+<h2>一、四个故障，四种活法</h2>
+
+先看四个真实发生过的场景：
+<ol>
+<li><strong>进程被 <code>kill -9</code></strong>：操作系统还活着，页缓存还在，文件描述符被内核关闭。数据库下次启动时，可能看到写了一半的 WAL、残留的 journal，也可能什么都没留下。</li>
+<li><strong>机器突然断电</strong>：内存里的页缓存没了，磁盘上可能只有一部分写成功；WAL 的最后一帧可能是半帧，数据页可能只写了一个扇区。</li>
+<li><strong>WAL 中间坏了一帧</strong>：磁盘坏道、bit flip、或者人为破坏。坏帧之后的所有帧可能都是好的，但数据库是否还愿意用它们？</li>
+<li><strong>页只写了一半（torn page）</strong>：4 KB 的页写进去 2 KB，剩下 2 KB 是旧数据、零或者垃圾。校验和能发现，但发现之后拿什么修？</li>
+</ol>
+
+这四个场景对应四套不同的机制：进程崩溃主要考验日志的<strong>原子提交与恢复流程</strong>；断电考验 <strong>fsync 顺序与日志持久性</strong>；坏帧考验<strong>校验和与截断策略</strong>；半页写考验 <strong>doublewrite 或全页镜像</strong>。
+
+把它们混在一起谈，就会得到「数据库有 WAL 所以不会丢数据」这种似是而非的结论。下面逐个拆。
+<h2>二、先把故障模型分清楚</h2>
+
+做恢复实验最容易犯的错误，是用「拷贝文件」模拟断电。我们第一次就是这么做的：写进程还在跑，父进程把 <code>.db</code>、<code>-wal</code>、<code>-journal</code>、<code>-shm</code> 逐个复制到另一个目录，然后打开副本。结果 25 次里有多次直接报 <code>database disk image is malformed</code>。
+
+这不是数据库的 bug，而是<strong>跨文件拷贝本身不是原子快照</strong>。真实断电时，文件系统保证每个 <code>write</code> 和 <code>fsync</code> 的顺序；拷贝时，主库、WAL、journal 是在不同时刻被读走的，可能组合出一个物理上从未存在过的状态。用这种副本去推断恢复逻辑，结论不可信。
+
+所以我们把实验拆成三类：
+<ul>
+<li><strong>进程崩溃</strong>：先 <code>kill</code> 进程，等它退出，再复制文件。这模拟的是「进程没了，但操作系统缓存和文件都还在」，用来验证恢复流程和原子性。</li>
+<li><strong>日志损坏</strong>：在已经写好的 WAL 上精确翻转一个字节，再打开数据库。这模拟坏道/bit flip，用来验证校验和与截断策略。</li>
+<li><strong>半页写</strong>：用一个小型页/redo 模拟器，控制「哪一半写入成功、哪一半变成什么」，用来验证 doublewrite 的职责
