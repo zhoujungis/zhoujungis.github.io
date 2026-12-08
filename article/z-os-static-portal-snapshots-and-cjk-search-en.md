@@ -9,7 +9,7 @@ tags: [Astro, TypeScript, Static Site, Search, Project Practice]
 > Who this is for: anyone with a pile of scattered side projects who wants a portal that can stand on its own; anyone adding site search to a Chinese-language site and getting schooled by "I typed two characters and got nothing"; and anyone who wants to know whether a static site can avoid lying to its readers. The answer is yes, but the price is that every number needs a source.
 > Stack: Astro 7 (`output: 'static'`), TypeScript in strict mode, Zod 4 content schemas, Vue 3 islands, MiniSearch 7, Tailwind v4, Cloudflare Pages. The build reads only snapshot files committed to the repo. At runtime the site makes zero outbound requests.
 > TL;DR: 30 applications, 5 tools, 76 indexable routes, a 140-file 4.9 MB build. Three rules hold it together: the build never touches the network, modules without a trustworthy source get hidden, and the body copy survives without JavaScript. Three measurements back those rules. The GitHub snapshot drops from 1,215,354 bytes to 0 under ETag revalidation, with all 60 requests returning 304. Chinese search lifts a whole-token index from 3/12 first-hit to 11/12 hit-at-five once bigrams are added. Six core routes still render 2,128 to 6,500 characters of readable text with `JavaScriptEnabled=false`, and the home page's h1 text length is byte-identical with JS on.
-> Reading time: roughly 46 minutes. Level: advanced.
+> Reading time: roughly 37 minutes. Level: advanced.
 
 **Contents**
 
